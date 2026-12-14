@@ -7,7 +7,7 @@ Netcore is an open-source foundation for network operations teams at internet se
 
 It is designed to bring infrastructure visibility, service-quality monitoring, diagnostics, and incident workflows into one operator-focused platform.
 
-> **Status:** Early development. This first commit establishes the product definition, architecture, security principles, database foundation, and a runnable Go API health service. Device polling, authentication, subscriber workflows, and the operator UI are not yet implemented.
+> **Status:** Early development. The Go API now includes PostgreSQL migrations, initial account/session authentication, organization membership authorization, and organization-scoped site inventory endpoints. The web dashboard remains a prototype; live device polling, collector enrollment, alert delivery, and production hardening are not yet complete.
 
 ## Why Netcore?
 
@@ -57,7 +57,7 @@ Netcore follows an open-core model: **Netcore Community** is developed in this p
 - Device protocols: ICMP, SNMPv3, syslog, vendor APIs
 - Deployment: Docker Compose
 
-See [Product requirements](docs/PRODUCT.md), [Architecture](docs/ARCHITECTURE.md), [Roadmap](docs/ROADMAP.md), and [Security](docs/SECURITY.md).
+See [Product requirements](docs/PRODUCT.md), [Architecture](docs/ARCHITECTURE.md), [Roadmap](docs/ROADMAP.md), [Site inventory API](docs/SITES.md), [Authorization](docs/AUTHORIZATION.md), and [Security](docs/SECURITY.md).
 
 ## Quick start
 
@@ -74,6 +74,13 @@ The API listens on port 8080:
 - `GET /healthz` — process liveness
 - `GET /readyz` — PostgreSQL readiness
 - `GET /api/v1/version` — API metadata
+- `POST /api/v1/auth/register` and `POST /api/v1/auth/login` — initial account authentication
+- `GET /api/v1/auth/me` and `POST /api/v1/auth/logout` — session inspection and revocation
+- `GET/PATCH /api/v1/organizations/{organizationID}` — organization details and owner-only name update
+- `GET/POST /api/v1/organizations/{organizationID}/sites` — list and create sites
+- `GET/PATCH /api/v1/organizations/{organizationID}/sites/{siteID}` — read and rename a site
+
+Protected routes require a session cookie and membership in the organization. See the API guides for request examples.
 
 To run the web dashboard separately:
 
@@ -109,7 +116,7 @@ Dockerfile
 
 ## Current limitations
 
-Netcore is not production-ready and must not be the sole monitoring system for a live network. Authentication, tenant authorization, device polling, alert delivery, retention policies, and production hardening are still planned. Do not expose this development API to the public internet.
+Netcore is not production-ready and must not be the sole monitoring system for a live network. Authentication and the first organization authorization paths are implemented as an early slice, but they still need rate limiting, email verification/recovery, CSRF/origin protections, session management, and broader security testing. Device polling, collector enrollment, alert delivery, retention policies, and production hardening are still planned. Do not expose this development API to the public internet.
 
 ## Contributing
 
