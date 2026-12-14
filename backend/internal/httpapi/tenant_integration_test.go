@@ -181,6 +181,23 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if got := heartbeat(nonce); got.Code != http.StatusConflict {
 		t.Fatalf("replayed collector nonce must be rejected: got %d, body=%s", got.Code, got.Body.String())
 	}
+	oldCredential := credential
+	rotated := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/collectors/%s/rotate", orgA, collectorID), "")
+	if rotated.Code != http.StatusOK { t.Fatalf("owner should rotate collector credential: got %d, body=%s", rotated.Code, rotated.Body.String()) }
+	var rotatedPayload map[string]any
+	if err := json.Unmarshal(rotated.Body.Bytes(), &rotatedPayload); err != nil { t.Fatalf("decode rotation response: %v", err) }
+	credential, _ = rotatedPayload["credential"].(string)
+	credentialVersion = int(rotatedPayload["credential_version"].(float64))
+	if credential == "" || credential == oldCredential || credentialVersion != 2 { t.Fatalf("rotation should issue a new versioned credential: %v", rotatedPayload) }
+	// The previous credential must fail even with a fresh nonce and timestamp.
+	credential = oldCredential
+	if got := heartbeat(hex.EncodeToString(nonceBytes[:16]) + "old-credential-check"); got.Code != http.StatusUnauthorized {
+		t.Fatalf("rotated credential must be invalidated immediately: got %d, body=%s", got.Code, got.Body.String())
+	}
+	credential, _ = rotatedPayload["credential"].(string)
+	if got := heartbeat(hex.EncodeToString(nonceBytes[:16]) + "new-credential-check"); got.Code != http.StatusOK {
+		t.Fatalf("new rotated credential should authenticate: got %d, body=%s", got.Code, got.Body.String())
+	}
 	revoked := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/collectors/%s/revoke", orgA, collectorID), "")
 	if revoked.Code != http.StatusOK { t.Fatalf("owner should revoke own collector: got %d, body=%s", revoked.Code, revoked.Body.String()) }
 	if got := heartbeat(hex.EncodeToString(nonceBytes[:16]) + hex.EncodeToString(nonceBytes[16:])); got.Code != http.StatusUnauthorized {
