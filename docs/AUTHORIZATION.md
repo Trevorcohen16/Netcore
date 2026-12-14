@@ -9,7 +9,25 @@
 5. The membership role is checked against the requested permission.
 6. The organization scope and role are placed in request context for the handler.
 
-An organization ID in a URL is not proof of access. The membership lookup is the authorization decision. A missing membership returns 404 to avoid disclosing whether another organization's identifier exists; an authenticated member lacking a permission receives 403.
+An organization ID in a URL is not proof of access. The membership lookup is the authorization decision. A missing membership returns 404 to avoid disclosing whether another organization's identifier exists. Database failures return 500 rather than being misreported as missing organizations. An authenticated member lacking a permission receives 403.
+
+## Organization endpoints
+
+| Method | Endpoint | Required permission | Behavior |
+|---|---|---|---|
+| GET | `/api/v1/organizations/{organizationID}` | `organization:read` | Returns the selected organization's basic details to a member |
+| PATCH | `/api/v1/organizations/{organizationID}` | `organization:manage` | Updates the organization name; currently owner-only |
+
+Example:
+
+```bash
+curl -i -b cookies.txt http://localhost:8080/api/v1/organizations/ORGANIZATION_UUID
+
+curl -i -X PATCH -b cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Example ISP Operations"}' \
+  http://localhost:8080/api/v1/organizations/ORGANIZATION_UUID
+```
 
 ## Community role policy
 
@@ -31,4 +49,4 @@ Never load a device by device ID alone and then assume it belongs to the active 
 
 ## Verification limits
 
-Unit tests cover the role matrix, missing-session rejection, and context helpers. Full cross-tenant integration tests require a disposable PostgreSQL database and must prove that a member of organization A cannot read, update, or delete organization B's sites, devices, measurements, or incidents. The current API has not yet exposed those resource routes, so this milestone does not claim that end-to-end tenant isolation has been proven.
+Unit tests cover the role matrix, missing-session rejection, and context helpers. The latest GitHub Actions run verifies backend tests/build and frontend lint/build. Full cross-tenant integration tests still require a disposable PostgreSQL database and must prove that a member of organization A cannot read, update, or delete organization B's sites, devices, measurements, or incidents. The organization endpoints are protected by membership middleware, but end-to-end tenant isolation is not yet proven for resource APIs.
