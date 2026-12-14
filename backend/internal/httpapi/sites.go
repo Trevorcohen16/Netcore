@@ -53,6 +53,9 @@ func validateSiteInput(input *siteInput) error {
 	if len(input.Timezone) > 64 {
 		return errors.New("timezone is too long")
 	}
+	if _, err := time.LoadLocation(input.Timezone); err != nil {
+		return errors.New("timezone must be a valid IANA timezone")
+	}
 	if (input.Latitude == nil) != (input.Longitude == nil) {
 		return errors.New("latitude and longitude must be provided together")
 	}
@@ -169,6 +172,10 @@ func (s *Server) getSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	siteID := r.PathValue("siteID")
+	if !organizationIDPattern.MatchString(siteID) {
+		writeError(w, http.StatusBadRequest, "invalid_site_id", "A valid site ID is required.")
+		return
+	}
 	ctx, cancel := requestContext(r)
 	defer cancel()
 	site, err := scanSite(s.db.QueryRow(ctx, siteSelect+` WHERE organization_id=$1 AND id=$2`, scope.ID, siteID))
@@ -199,12 +206,17 @@ func (s *Server) updateSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_name", "Site name must be between 2 and 120 characters.")
 		return
 	}
+	siteID := r.PathValue("siteID")
+	if !organizationIDPattern.MatchString(siteID) {
+		writeError(w, http.StatusBadRequest, "invalid_site_id", "A valid site ID is required.")
+		return
+	}
 	ctx, cancel := requestContext(r)
 	defer cancel()
 	site, err := scanSite(s.db.QueryRow(ctx, `UPDATE sites SET name=$1, updated_at=now()
 		WHERE organization_id=$2 AND id=$3
 		RETURNING id::text, name, code, description, address, latitude, longitude, timezone, created_at, updated_at`,
-		input.Name, scope.ID, r.PathValue("siteID")))
+		input.Name, scope.ID, siteID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "site_not_found", "The site was not found.")
 		return
