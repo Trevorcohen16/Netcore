@@ -34,7 +34,7 @@ func (s *Server) getCollectorDesiredState(w http.ResponseWriter, r *http.Request
 	ctx, cancel := requestContext(r)
 	defer cancel()
 	rows, err := s.db.Query(ctx, `
-		SELECT d.id::text, d.name, d.management_address::text, d.device_type
+		SELECT d.id::text, d.name, host(d.management_address), d.device_type
 		FROM collector_device_assignments a
 		JOIN devices d ON d.id=a.device_id AND d.organization_id=a.organization_id
 		JOIN collectors c ON c.id=a.collector_id AND c.organization_id=a.organization_id
