@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -126,6 +127,64 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	otherDeviceUpdate := request(http.MethodPatch, fmt.Sprintf("/api/v1/organizations/%s/devices/%s", orgB, deviceB), "{\"name\":\"Compromised Router\"}")
 	if otherDeviceUpdate.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant device update should be concealed as 404: got %d, body=%s", otherDeviceUpdate.Code, otherDeviceUpdate.Body.String())
+	}
+
+	// Collector enrollment is tenant-scoped and its token is single-use.
+	var monitoredDevice string
+	if err := pool.QueryRow(ctx, "INSERT INTO devices (organization_id,site_id,name,management_address,device_type,monitoring_enabled) VALUES ($1,$2,'Collector Test Router','192.0.2.30','router',true) RETURNING id::text", orgA, siteA).Scan(&monitoredDevice); err != nil {
+		t.Fatalf("create monitored device: %v", err)
+	}
+	createdCollector := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/collectors", orgA),
+		fmt.Sprintf("{\"name\":\"Test POP collector\",\"site_id\":\"%s\",\"device_ids\":[\"%s\"]}", siteA, monitoredDevice))
+	if createdCollector.Code != http.StatusCreated {
+		t.Fatalf("owner should create collector for own approved device: got %d, body=%s", createdCollector.Code, createdCollector.Body.String())
+	}
+	var createPayload map[string]any
+	if err := json.Unmarshal(createdCollector.Body.Bytes(), &createPayload); err != nil {
+		t.Fatalf("decode collector create response: %v", err)
+	}
+	collectorID, _ := createPayload["collector_id"].(string)
+	enrollmentToken, _ := createPayload["enrollment_token"].(string)
+	if collectorID == "" || enrollmentToken == "" { t.Fatalf("collector create response omitted one-time enrollment values: %v", createPayload) }
+	enrolled := httptest.NewRecorder()
+	enrollRequest := httptest.NewRequest(http.MethodPost, "/api/v1/collector/enroll",
+		strings.NewReader(fmt.Sprintf("{\"token\":%q}", enrollmentToken)))
+	handler.ServeHTTP(enrolled, enrollRequest)
+	if enrolled.Code != http.StatusOK {
+		t.Fatalf("valid enrollment token should be exchanged: got %d, body=%s", enrolled.Code, enrolled.Body.String())
+	}
+	var enrollmentPayload map[string]any
+	if err := json.Unmarshal(enrolled.Body.Bytes(), &enrollmentPayload); err != nil { t.Fatalf("decode enrollment response: %v", err) }
+	credential, _ := enrollmentPayload["credential"].(string)
+	credentialVersion := int(enrollmentPayload["credential_version"].(float64))
+	if credential == "" { t.Fatal("enrollment did not return a machine credential") }
+	reused := httptest.NewRecorder()
+	handler.ServeHTTP(reused, httptest.NewRequest(http.MethodPost, "/api/v1/collector/enroll",
+		strings.NewReader(fmt.Sprintf("{\"token\":%q}", enrollmentToken))))
+	if reused.Code != http.StatusUnauthorized { t.Fatalf("enrollment token reuse must be rejected: got %d", reused.Code) }
+	nonceBytes := make([]byte, 32)
+	if _, err := rand.Read(nonceBytes); err != nil { t.Fatal(err) }
+	nonce := hex.EncodeToString(nonceBytes)
+	heartbeat := func(n string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/collector/heartbeat", strings.NewReader("{\"agent_version\":\"test-0.1\"}"))
+		req.Header.Set("Authorization", "Bearer "+credential)
+		req.Header.Set("X-Netcore-Credential-Version", fmt.Sprint(credentialVersion))
+		req.Header.Set("X-Netcore-Timestamp", fmt.Sprint(time.Now().Unix()))
+		req.Header.Set("X-Netcore-Nonce", n)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	if got := heartbeat(nonce); got.Code != http.StatusOK {
+		t.Fatalf("authenticated collector heartbeat should succeed: got %d, body=%s", got.Code, got.Body.String())
+	}
+	if got := heartbeat(nonce); got.Code != http.StatusConflict {
+		t.Fatalf("replayed collector nonce must be rejected: got %d, body=%s", got.Code, got.Body.String())
+	}
+	revoked := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/collectors/%s/revoke", orgA, collectorID), "")
+	if revoked.Code != http.StatusOK { t.Fatalf("owner should revoke own collector: got %d, body=%s", revoked.Code, revoked.Body.String()) }
+	if got := heartbeat(hex.EncodeToString(nonceBytes[:16]) + hex.EncodeToString(nonceBytes[16:])); got.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked collector credential must be rejected: got %d, body=%s", got.Code, got.Body.String())
 	}
 
 	otherUpdate := request(http.MethodPatch, fmt.Sprintf("/api/v1/organizations/%s/sites/%s", orgB, siteB), "{\"name\":\"Compromised\"}")
