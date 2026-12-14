@@ -4,19 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Server struct { db *pgxpool.Pool }
+type Server struct { db *pgxpool.Pool; cookieSecure bool }
 
 func New(db *pgxpool.Pool) http.Handler {
-	s := &Server{db: db}
+	return NewWithCookieSecure(db, os.Getenv("NETCORE_ENV") == "production")
+}
+
+func NewWithCookieSecure(db *pgxpool.Pool, cookieSecure bool) http.Handler {
+	s := &Server{db: db, cookieSecure: cookieSecure}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("GET /api/v1/version", s.version)
+	mux.HandleFunc("POST /api/v1/auth/register", s.register)
+	mux.HandleFunc("POST /api/v1/auth/login", s.login)
+	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
+	mux.HandleFunc("GET /api/v1/auth/me", s.me)
 	return securityHeaders(mux)
 }
 
