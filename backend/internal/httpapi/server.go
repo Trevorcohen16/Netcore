@@ -36,6 +36,11 @@ func NewWithCookieSecure(db *pgxpool.Pool, cookieSecure bool) http.Handler {
 	mux.Handle("POST /api/v1/organizations/{organizationID}/devices", s.requireOrganizationPermission(permissionOperationsWrite, http.HandlerFunc(s.createDevice)))
 	mux.Handle("GET /api/v1/organizations/{organizationID}/devices/{deviceID}", s.requireOrganizationPermission(permissionOrganizationRead, http.HandlerFunc(s.getDevice)))
 	mux.Handle("PATCH /api/v1/organizations/{organizationID}/devices/{deviceID}", s.requireOrganizationPermission(permissionOperationsWrite, http.HandlerFunc(s.updateDevice)))
+	mux.Handle("GET /api/v1/organizations/{organizationID}/collectors", s.requireOrganizationPermission(permissionCollectorsManage, http.HandlerFunc(s.listCollectors)))
+	mux.Handle("POST /api/v1/organizations/{organizationID}/collectors", s.requireOrganizationPermission(permissionCollectorsManage, http.HandlerFunc(s.createCollector)))
+	mux.Handle("POST /api/v1/organizations/{organizationID}/collectors/{collectorID}/revoke", s.requireOrganizationPermission(permissionCollectorsManage, http.HandlerFunc(s.revokeCollector)))
+	mux.HandleFunc("POST /api/v1/collector/enroll", s.enrollCollector)
+	mux.Handle("POST /api/v1/collector/heartbeat", s.collectorAuth(http.HandlerFunc(s.collectorHeartbeat)))
 	return securityHeaders(mux)
 }
 
