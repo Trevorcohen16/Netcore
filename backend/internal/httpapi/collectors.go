@@ -69,8 +69,8 @@ func (s *Server) createCollector(w http.ResponseWriter, r *http.Request) {
 	var collectorID string
 	err = tx.QueryRow(ctx, `INSERT INTO collectors
 		(organization_id, site_id, name, enrollment_token_hash, enrollment_expires_at)
-		VALUES ($1, NULLIF($2,'')::uuid, $3, $4, now()+$5::interval)
-		RETURNING id::text`, scope.ID, input.SiteID, input.Name, tokenHash[:], collectorEnrollmentLifetime.String()).Scan(&collectorID)
+		VALUES ($1, NULLIF($2,'')::uuid, $3, $4, now() + interval '15 minutes')
+		RETURNING id::text`, scope.ID, input.SiteID, input.Name, tokenHash[:]).Scan(&collectorID)
 	if err != nil {
 		writeError(w, 500, "collector_create_failed", "The collector could not be created.")
 		return
