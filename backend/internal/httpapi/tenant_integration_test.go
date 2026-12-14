@@ -106,6 +106,19 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if ownDevice.Code != http.StatusOK {
 		t.Fatalf("member should read own organization's device: got %d, body=%s", ownDevice.Code, ownDevice.Body.String())
 	}
+	createdDevice := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/devices", orgA), fmt.Sprintf("{\"site_id\":\"%s\",\"name\":\"Access Switch\",\"management_address\":\"192.0.2.20\",\"device_type\":\"switch\"}", siteA))
+	if createdDevice.Code != http.StatusCreated {
+		t.Fatalf("member should create a device at own site: got %d, body=%s", createdDevice.Code, createdDevice.Body.String())
+	}
+	crossSiteDevice := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/devices", orgA), fmt.Sprintf("{\"site_id\":\"%s\",\"name\":\"Cross Tenant Device\",\"management_address\":\"192.0.2.21\"}", siteB))
+	if crossSiteDevice.Code != http.StatusBadRequest {
+		t.Fatalf("device creation must reject a site from another organization: got %d, body=%s", crossSiteDevice.Code, crossSiteDevice.Body.String())
+	}
+	ownDeviceUpdate := request(http.MethodPatch, fmt.Sprintf("/api/v1/organizations/%s/devices/%s", orgA, deviceA), "{\"name\":\"Updated Router\",\"monitoring_enabled\":false}")
+	if ownDeviceUpdate.Code != http.StatusOK {
+		t.Fatalf("member should update own organization's device: got %d, body=%s", ownDeviceUpdate.Code, ownDeviceUpdate.Body.String())
+	}
+
 	otherDevice := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/devices/%s", orgB, deviceB), "")
 	if otherDevice.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant device read should be concealed as 404: got %d, body=%s", otherDevice.Code, otherDevice.Body.String())
