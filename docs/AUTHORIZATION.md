@@ -4,54 +4,43 @@
 
 1. `requireAuth` validates the opaque session cookie against `user_sessions`.
 2. The authenticated user identity is placed in request context. Client-supplied user IDs are never trusted.
-3. `requireOrganizationPermission` reads `organizationID` from the Go route path value and validates its UUID shape.
+3. `requireOrganizationPermission` reads and validates `organizationID` from the route.
 4. PostgreSQL is queried for that user's membership in that exact organization.
 5. The membership role is checked against the requested permission.
 6. The organization scope and role are placed in request context for the handler.
 
-An organization ID in a URL is not proof of access. The membership lookup is the authorization decision. A missing membership returns 404 to avoid disclosing whether another organization's identifier exists. Database failures return 500 rather than being misreported as missing organizations or invalid credentials. An authenticated member lacking a permission receives 403.
+An organization ID in a URL is not proof of access. A missing membership returns 404 to avoid disclosing whether another organization's identifier exists. Database failures return 500 rather than being misreported as missing organizations or invalid credentials. An authenticated member lacking a permission receives 403.
 
 ## Organization endpoints
 
-| Method | Endpoint | Required permission | Behavior |
-|---|---|---|---|
-| GET | `/api/v1/organizations/{organizationID}` | `organization:read` | Returns the selected organization's basic details to a member |
-| PATCH | `/api/v1/organizations/{organizationID}` | `organization:manage` | Updates the organization name; currently owner-only |
+| Method | Endpoint | Permission |
+|---|---|---|
+| GET | `/api/v1/organizations/{organizationID}` | `organization:read` |
+| PATCH | `/api/v1/organizations/{organizationID}` | `organization:manage` (owner-only) |
 
 ## Site endpoints
 
-| Method | Endpoint | Required permission | Behavior |
-|---|---|---|---|
-| GET | `/api/v1/organizations/{organizationID}/sites` | `organization:read` | Lists up to 100 sites belonging to the organization; default limit 50 |
-| POST | `/api/v1/organizations/{organizationID}/sites` | `operations:write` | Creates a site with optional code, address, coordinates, description and IANA timezone |
-| GET | `/api/v1/organizations/{organizationID}/sites/{siteID}` | `organization:read` | Returns one site only if it belongs to the selected organization |
-| PATCH | `/api/v1/organizations/{organizationID}/sites/{siteID}` | `operations:write` | Renames a site belonging to the selected organization |
+| Method | Endpoint | Permission |
+|---|---|---|
+| GET | `/api/v1/organizations/{organizationID}/sites` | `organization:read` |
+| POST | `/api/v1/organizations/{organizationID}/sites` | `operations:write` |
+| GET | `/api/v1/organizations/{organizationID}/sites/{siteID}` | `organization:read` |
+| PATCH | `/api/v1/organizations/{organizationID}/sites/{siteID}` | `operations:write` |
 
-Site codes are unique within an organization, not globally. Latitude and longitude must be supplied together and must be within geographic bounds. The API defaults timezone to UTC and validates IANA timezone names. Site deletion is intentionally not exposed yet: the current schema cascades site deletion to devices, so we must define a safe archival/deletion policy before exposing destructive behavior.
+## Device endpoints
 
-Example:
+| Method | Endpoint | Permission |
+|---|---|---|
+| GET | `/api/v1/organizations/{organizationID}/devices` | `organization:read` |
+| POST | `/api/v1/organizations/{organizationID}/devices` | `operations:write` |
+| GET | `/api/v1/organizations/{organizationID}/devices/{deviceID}` | `organization:read` |
+| PATCH | `/api/v1/organizations/{organizationID}/devices/{deviceID}` | `operations:write` |
 
-```bash
-# List sites
-curl -i -b cookies.txt \
-  "http://localhost:8080/api/v1/organizations/ORGANIZATION_UUID/sites?limit=50"
-
-# Create a Kampala POP
-curl -i -X POST -b cookies.txt \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Kampala POP","code":"KLA-POP-01","address":"Kampala, Uganda","latitude":0.3476,"longitude":32.5825,"timezone":"Africa/Kampala"}' \
-  "http://localhost:8080/api/v1/organizations/ORGANIZATION_UUID/sites"
-
-# Rename a site
-curl -i -X PATCH -b cookies.txt \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Kampala Core POP"}' \
-  "http://localhost:8080/api/v1/organizations/ORGANIZATION_UUID/sites/SITE_UUID"
-```
+Device creation requires a site ID belonging to the same organization. The API uses an organization-scoped `INSERT ... SELECT`, and a composite foreign key independently enforces the relationship. Management addresses are parsed as unicast IPv4/IPv6 addresses and stored as PostgreSQL `INET`. Device status is system-owned and starts as `unknown`; clients cannot mark a device healthy. PATCH requires a name and may also change `monitoring_enabled`.
 
 ## Community role policy
 
-| Role | Read organization | Manage sites/devices | Manage incidents | Manage members | Organization settings / ownership |
+| Role | Read inventory | Manage sites/devices | Manage incidents | Manage members | Organization settings |
 |---|---:|---:|---:|---:|---:|
 | Owner | Yes | Yes | Yes | Yes | Yes |
 | Admin | Yes | Yes | Yes | Yes | No |
@@ -59,16 +48,12 @@ curl -i -X PATCH -b cookies.txt \
 | Technician | Yes | No | Yes | No | No |
 | Viewer | Yes | No | No | No | No |
 
-The middleware accepts a permission, not a client-provided role. Route handlers should request the narrowest permission they need. Do not use a generic "admin" check as a substitute for resource authorization.
+## Tenant-isolation verification
 
-## Safe handler pattern
+`backend/internal/httpapi/tenant_integration_test.go` uses a disposable PostgreSQL database. It creates two organizations, gives a user membership only in organization A, creates sites and devices in both, then verifies that the user can read A's resources but receives 404 when attempting to read or update B's resources.
 
-Every resource query must use the organization ID from `organizationFromContext(r.Context())`. Site detail and update queries include both organization ID and site ID. The database also has composite foreign keys for child resources, preventing a device from referencing a site in another organization.
+GitHub Actions provisions PostgreSQL 16 and sets `NETCORE_TEST_DATABASE_URL`, so the integration test runs as part of `go test ./...`. The test currently covers site and device reads/updates; extend it for every future resource endpoint.
 
-Never load a device by device ID alone and then assume it belongs to the active organization. Never accept an organization ID from a JSON body as the authority for data scope.
+## Important limits
 
-## Integration verification
-
-`backend/internal/httpapi/tenant_integration_test.go` creates two organizations in a disposable PostgreSQL database. It proves that a member of organization A can read A's site but receives 404 when attempting to read or update organization B's site. It is enabled by setting `NETCORE_TEST_DATABASE_URL`.
-
-GitHub Actions now provisions PostgreSQL 16 for the backend job and sets this variable, so the integration test runs as part of `go test ./...`. This test covers the site routes implemented so far; it does not yet prove isolation for devices, measurements, incidents, or every future resource endpoint.
+The current API does not expose device deletion, site deletion, or network polling. Site deletion is withheld because the schema cascades deletion to devices. Device status and telemetry must only be updated by authenticated collector ingestion once that subsystem exists.
