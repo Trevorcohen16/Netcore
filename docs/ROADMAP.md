@@ -27,7 +27,7 @@ Features are complete only when tests, documentation, and safe failure behavior 
 
 ## Milestone 2 — First collector
 - [x] Collector enrollment and revocation
-- [ ] Credential rotation
+- [x] Credential rotation
 - [ ] ICMP availability and latency checks
 - [ ] Poll scheduling, timeouts, jitter, and concurrency limits
 - [ ] Authenticated telemetry ingestion
