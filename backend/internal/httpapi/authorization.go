@@ -10,19 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var organizationIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}package httpapi
-
-import (
-	"context"
-	"errors"
-	"net/http"
-	"regexp"
-	"time"
-
-	"github.com/jackc/pgx/v5"
-)
-
-)
+var organizationIDPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
 
 type requestIdentity struct {
 	User authUser
@@ -39,11 +27,11 @@ type organizationContextKey struct{}
 type permission string
 
 const (
-	permissionOrganizationRead    permission = "organization:read"
-	permissionOperationsWrite     permission = "operations:write"
-	permissionIncidentsWrite      permission = "incidents:write"
-	permissionMembersManage       permission = "members:manage"
-	permissionOrganizationManage  permission = "organization:manage"
+	permissionOrganizationRead   permission = "organization:read"
+	permissionOperationsWrite    permission = "operations:write"
+	permissionIncidentsWrite     permission = "incidents:write"
+	permissionMembersManage      permission = "members:manage"
+	permissionOrganizationManage permission = "organization:manage"
 )
 
 // rolePermissions is the Community edition's explicit authorization policy.
@@ -113,7 +101,6 @@ func (s *Server) requireOrganizationPermission(wanted permission, next http.Hand
 		err := s.db.QueryRow(ctx, `SELECT role FROM organization_memberships
 			WHERE organization_id=$1 AND user_id=$2`, organizationID, identity.User.ID).Scan(&role)
 		if errors.Is(err, pgx.ErrNoRows) {
-			// Deliberately conceal whether an organization exists for non-members.
 			writeError(w, http.StatusNotFound, "organization_not_found", "The organization was not found.")
 			return
 		}
