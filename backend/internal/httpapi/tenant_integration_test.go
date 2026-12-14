@@ -178,6 +178,30 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if got := heartbeat(nonce); got.Code != http.StatusOK {
 		t.Fatalf("authenticated collector heartbeat should succeed: got %d, body=%s", got.Code, got.Body.String())
 	}
+
+	// Desired state must contain only devices explicitly assigned to this collector.
+	desiredNonce := hex.EncodeToString(nonceBytes[:16]) + "desired-state-check"
+	desiredReq := httptest.NewRequest(http.MethodGet, "/api/v1/collector/desired-state", nil)
+	desiredReq.Header.Set("Authorization", "Bearer "+credential)
+	desiredReq.Header.Set("X-Netcore-Credential-Version", fmt.Sprint(credentialVersion))
+	desiredReq.Header.Set("X-Netcore-Timestamp", fmt.Sprint(time.Now().Unix()))
+	desiredReq.Header.Set("X-Netcore-Nonce", desiredNonce)
+	desiredRec := httptest.NewRecorder()
+	handler.ServeHTTP(desiredRec, desiredReq)
+	if desiredRec.Code != http.StatusOK {
+		t.Fatalf("authenticated collector should receive desired state: got %d, body=%s", desiredRec.Code, desiredRec.Body.String())
+	}
+	var desiredPayload struct {
+		ConfigVersion int64 `json:"config_version"`
+		Targets []struct { DeviceID string `json:"device_id"`; Address string `json:"address"` } `json:"targets"`
+	}
+	if err := json.Unmarshal(desiredRec.Body.Bytes(), &desiredPayload); err != nil {
+		t.Fatalf("decode desired state: %v", err)
+	}
+	if desiredPayload.ConfigVersion != 1 || len(desiredPayload.Targets) != 1 ||
+		desiredPayload.Targets[0].DeviceID != monitoredDevice || desiredPayload.Targets[0].Address != "192.0.2.30" {
+		t.Fatalf("desired state must contain only the explicitly assigned enabled device: %+v", desiredPayload)
+	}
 	if got := heartbeat(nonce); got.Code != http.StatusConflict {
 		t.Fatalf("replayed collector nonce must be rejected: got %d, body=%s", got.Code, got.Body.String())
 	}
