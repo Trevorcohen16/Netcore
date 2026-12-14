@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/
+*.log
+coverage.out
+/backend/bin/
+/web/node_modules/
+/web/.next/
+/web/out/
