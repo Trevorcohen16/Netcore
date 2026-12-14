@@ -9,7 +9,8 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [x] Architecture and security principles
 - [x] Go API runtime and PostgreSQL health check
 - [x] Initial tenant-aware database schema
-- [ ] CI, linting, and migration runner
+- [ ] CI and linting verification
+- [x] Versioned PostgreSQL migration runner (startup application, migration ledger, transaction, advisory lock)
 - [x] Authentication data model (sessions and invitations)
 - [ ] Login, logout, session middleware, and organization membership authorization
 
