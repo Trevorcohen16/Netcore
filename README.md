@@ -57,7 +57,7 @@ Netcore follows an open-core model: **Netcore Community** is developed in this p
 - Device protocols: ICMP, SNMPv3, syslog, vendor APIs
 - Deployment: Docker Compose
 
-See [Product requirements](docs/PRODUCT.md), [Architecture](docs/ARCHITECTURE.md), [Roadmap](docs/ROADMAP.md), [Site inventory API](docs/SITES.md), [Device inventory API](docs/DEVICES.md), [Collector protocol and threat model](docs/COLLECTOR.md), [Collector API](docs/COLLECTOR_API.md), [Collector desired-state contract](docs/COLLECTOR_DESIRED_STATE.md), [Authorization](docs/AUTHORIZATION.md), and [Security](docs/SECURITY.md).
+See [Product requirements](docs/PRODUCT.md), [Architecture](docs/ARCHITECTURE.md), [Roadmap](docs/ROADMAP.md), [Site inventory API](docs/SITES.md), [Device inventory API](docs/DEVICES.md), [Collector protocol and threat model](docs/COLLECTOR.md), [Collector API](docs/COLLECTOR_API.md), [Collector desired-state contract](docs/COLLECTOR_DESIRED_STATE.md), [Go collector agent](docs/COLLECTOR_AGENT.md), [Authorization](docs/AUTHORIZATION.md), and [Security](docs/SECURITY.md).
 
 ## Quick start
 
