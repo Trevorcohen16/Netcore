@@ -150,8 +150,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	err := s.db.QueryRow(ctx, `SELECT id::text, email, display_name, password_hash
 		FROM users WHERE email=$1`, input.Email).
 		Scan(&user.ID, &user.Email, &user.DisplayName, &passwordHash)
-	if err != nil || !passwordHash.Valid || !auth.VerifyPassword(passwordHash.String, input.Password) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!passwordHash.Valid || !auth.VerifyPassword(passwordHash.String, input.Password))) {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Email or password is incorrect.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "authentication_unavailable", "Sign-in could not be completed.")
 		return
 	}
 	if err := s.createSession(w, r, user.ID); err != nil {
@@ -175,8 +179,12 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	user, err := s.currentUser(r)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "authentication_unavailable", "Your session could not be verified.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
