@@ -200,6 +200,33 @@ func (s *Server) collectorHeartbeat(w http.ResponseWriter,r *http.Request) {
 	writeJSON(w,200,map[string]any{"status":"ok","server_time":time.Now().UTC()})
 }
 
+
+func (s *Server) rotateCollector(w http.ResponseWriter, r *http.Request) {
+	scope, ok := organizationFromContext(r.Context())
+	if !ok { writeError(w, 500, "organization_scope_missing", "Organization access could not be verified."); return }
+	id := r.PathValue("collectorID")
+	if !organizationIDPattern.MatchString(id) { writeError(w, 400, "invalid_collector_id", "A valid collector ID is required."); return }
+	credential, err := randomSecret(32)
+	if err != nil { writeError(w, 500, "credential_generation_failed", "Collector credentials could not be rotated."); return }
+	hash := sha256.Sum256([]byte(credential))
+	ctx, cancel := requestContext(r); defer cancel()
+	tx, err := s.db.Begin(ctx)
+	if err != nil { writeError(w, 503, "temporarily_unavailable", "Please try again shortly."); return }
+	defer func(){ _ = tx.Rollback(ctx) }()
+	var version int64
+	err = tx.QueryRow(ctx, `UPDATE collectors SET credential_hash=$1, credential_version=credential_version+1, updated_at=now()
+		WHERE id=$2 AND organization_id=$3 AND status='active'
+		RETURNING credential_version`, hash[:], id, scope.ID).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) { writeError(w, 404, "collector_not_found", "An active collector was not found."); return }
+	if err != nil { writeError(w, 500, "collector_rotate_failed", "Collector credentials could not be rotated."); return }
+	_, err = tx.Exec(ctx, `INSERT INTO collector_audit_events (organization_id,collector_id,actor_user_id,event_type)
+		VALUES ($1,$2,$3,'rotated')`, scope.ID, id, mustIdentityID(r))
+	if err != nil { writeError(w, 500, "collector_rotate_failed", "Collector credentials could not be rotated."); return }
+	if err = tx.Commit(ctx); err != nil { writeError(w, 500, "collector_rotate_failed", "Collector credentials could not be rotated."); return }
+	writeJSON(w, 200, map[string]any{"collector_id":id,"credential":credential,"credential_version":version,
+		"message":"The previous credential is now invalid. Store this new credential securely."})
+}
+
 func (s *Server) revokeCollector(w http.ResponseWriter,r *http.Request) {
 	scope,ok:=organizationFromContext(r.Context())
 	if !ok { writeError(w,500,"organization_scope_missing","Organization access could not be verified."); return }
