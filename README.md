@@ -79,6 +79,8 @@ The API listens on port 8080:
 - `GET/PATCH /api/v1/organizations/{organizationID}` — organization details and owner-only name update
 - `GET/POST /api/v1/organizations/{organizationID}/sites` — list and create sites
 - `GET/PATCH /api/v1/organizations/{organizationID}/sites/{siteID}` — read and rename a site
+- `GET/POST /api/v1/organizations/{organizationID}/devices` — list and register devices
+- `GET/PATCH /api/v1/organizations/{organizationID}/devices/{deviceID}` — read and update a device
 
 Protected routes require a session cookie and membership in the organization. See the API guides for request examples.
 
