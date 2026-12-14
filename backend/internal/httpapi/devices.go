@@ -119,7 +119,7 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := requestContext(r)
 	defer cancel()
 	rows, err := s.db.Query(ctx, deviceSelect+` WHERE organization_id=$1
-		AND (NULLIF($2,'') IS NULL OR site_id=$2::uuid)
+		AND ($2::text = '' OR site_id=$2::uuid)
 		ORDER BY name LIMIT $3`, scope.ID, siteID, limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "devices_load_failed", "Devices could not be loaded.")
