@@ -249,6 +249,39 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if got := heartbeat(nonce); got.Code != http.StatusConflict {
 		t.Fatalf("replayed collector nonce must be rejected: got %d, body=%s", got.Code, got.Body.String())
 	}
+	// Measurement ingestion accepts only assigned devices and is idempotent.
+	measurementID := "11111111-1111-4111-8111-111111111111"
+	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	measurementBody := []byte(fmt.Sprintf("{\"measurements\":[{\"measurement_id\":%q,\"device_id\":%q,\"check_type\":\"icmp\",\"result\":\"success\",\"observed_at\":%q,\"latency_ms\":12.5,\"packets_sent\":3,\"packets_received\":3,\"config_version\":1}]}", measurementID, monitoredDevice, observedAt))
+	sendMeasurements := func(body []byte, nonceSuffix string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/collector/measurements", strings.NewReader(string(body)))
+		signCollectorRequest(req, hex.EncodeToString(nonceBytes)+nonceSuffix, body)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	measurementRec := sendMeasurements(measurementBody, "measurement-first")
+	if measurementRec.Code != http.StatusOK || !strings.Contains(measurementRec.Body.String(), "\"accepted\":1") {
+		t.Fatalf("assigned-device measurement should be accepted: got %d, body=%s", measurementRec.Code, measurementRec.Body.String())
+	}
+	var measuredStatus string
+	if err := pool.QueryRow(ctx, "SELECT status FROM devices WHERE id=$1 AND organization_id=$2", monitoredDevice, orgA).Scan(&measuredStatus); err != nil || measuredStatus != "online" {
+		t.Fatalf("successful measurement should mark assigned device online: status=%q err=%v", measuredStatus, err)
+	}
+	duplicateRec := sendMeasurements(measurementBody, "measurement-duplicate")
+	if duplicateRec.Code != http.StatusOK || !strings.Contains(duplicateRec.Body.String(), "\"duplicates\":1") {
+		t.Fatalf("duplicate measurement should be idempotently acknowledged: got %d, body=%s", duplicateRec.Code, duplicateRec.Body.String())
+	}
+	var unassignedDevice string
+	if err := pool.QueryRow(ctx, "INSERT INTO devices (organization_id,site_id,name,management_address,device_type,monitoring_enabled) VALUES ($1,$2,'Unassigned Test Router','192.0.2.31','router',true) RETURNING id::text", orgA, siteA).Scan(&unassignedDevice); err != nil {
+		t.Fatalf("create unassigned test device: %v", err)
+	}
+	unassignedBody := []byte(fmt.Sprintf("{\"measurements\":[{\"measurement_id\":\"22222222-2222-4222-8222-222222222222\",\"device_id\":%q,\"check_type\":\"icmp\",\"result\":\"success\",\"observed_at\":%q,\"latency_ms\":8,\"packets_sent\":1,\"packets_received\":1,\"config_version\":1}]}", unassignedDevice, observedAt))
+	unassignedRec := sendMeasurements(unassignedBody, "unassigned-device")
+	if unassignedRec.Code != http.StatusForbidden {
+		t.Fatalf("collector must not submit measurements for unassigned devices: got %d, body=%s", unassignedRec.Code, unassignedRec.Body.String())
+	}
+
 	oldCredential := credential
 	rotated := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/collectors/%s/rotate", orgA, collectorID), "")
 	if rotated.Code != http.StatusOK { t.Fatalf("owner should rotate collector credential: got %d, body=%s", rotated.Code, rotated.Body.String()) }
