@@ -3,16 +3,16 @@ services:
     image: postgres:17-alpine
     container_name: netcore-db
     environment:
-      POSTGRES_DB: netcore
-      POSTGRES_USER: netcore
-      POSTGRES_PASSWORD: netcore_dev_password
+      POSTGRES_DB: ${POSTGRES_DB:-netcore}
+      POSTGRES_USER: ${POSTGRES_USER:-netcore}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-dev-password}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - netcore_pgdata:/var/lib/postgresql/data
       - ./backend/migrations/000001_init.up.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U netcore -d netcore"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-netcore} -d ${POSTGRES_DB:-netcore}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -23,10 +23,10 @@ services:
     environment:
       NETCORE_ENV: development
       NETCORE_HTTP_ADDR: :8080
-      NETCORE_DATABASE_URL: postgres://netcore:netcore_dev_password@db:5432/netcore?sslmode=disable
+      NETCORE_DATABASE_URL: ${NETCORE_DOCKER_DATABASE_URL:-postgres://netcore:change-this-local-dev-password@db:5432/netcore?sslmode=disable}
       NETCORE_SHUTDOWN_TIMEOUT: 10s
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       db:
         condition: service_healthy
