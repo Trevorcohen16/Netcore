@@ -207,12 +207,18 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	handler.ServeHTTP(tamperedRec, tamperedReq)
 	if tamperedRec.Code != http.StatusUnauthorized { t.Fatalf("tampered request body must be rejected: got %d", tamperedRec.Code) }
 
+	// Exercise collectorAuth directly so the router cannot reject a substituted
+	// method with 405 before the HMAC middleware gets a chance to verify it.
+	authOnly := (&Server{db: pool}).collectorAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
 	methodNonce := hex.EncodeToString(nonceBytes)+"method-substitution"
 	methodReq := httptest.NewRequest(http.MethodPost, "/api/v1/collector/heartbeat", strings.NewReader(string(unsignedBody)))
 	signCollectorRequest(methodReq, methodNonce, unsignedBody)
 	methodReq.Method = http.MethodPut
 	methodRec := httptest.NewRecorder()
-	handler.ServeHTTP(methodRec, methodReq)
+	authOnly.ServeHTTP(methodRec, methodReq)
 	if methodRec.Code != http.StatusUnauthorized { t.Fatalf("method substitution must invalidate HMAC: got %d", methodRec.Code) }
 
 	pathNonce := hex.EncodeToString(nonceBytes)+"path-substitution"
@@ -220,7 +226,7 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	signCollectorRequest(pathReq, pathNonce, unsignedBody)
 	pathReq.URL.Path = "/api/v1/collector/desired-state"
 	pathRec := httptest.NewRecorder()
-	handler.ServeHTTP(pathRec, pathReq)
+	authOnly.ServeHTTP(pathRec, pathReq)
 	if pathRec.Code != http.StatusUnauthorized { t.Fatalf("path substitution must invalidate HMAC: got %d", pathRec.Code) }
 
 	if got := heartbeat(nonce); got.Code != http.StatusOK {
