@@ -4,9 +4,24 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+)
+
+var organizationIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"regexp"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
 )
 
 type requestIdentity struct {
@@ -64,8 +79,12 @@ func hasPermission(role string, wanted permission) bool {
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, err := s.currentUser(r)
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "authentication_unavailable", "Your session could not be verified.")
 			return
 		}
 		ctx := context.WithValue(r.Context(), identityContextKey{}, requestIdentity{User: user})
@@ -83,7 +102,7 @@ func (s *Server) requireOrganizationPermission(wanted permission, next http.Hand
 			return
 		}
 		organizationID := r.PathValue("organizationID")
-		if organizationID == "" {
+		if !organizationIDPattern.MatchString(organizationID) {
 			writeError(w, http.StatusBadRequest, "organization_required", "An organization ID is required.")
 			return
 		}
