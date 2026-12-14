@@ -292,7 +292,7 @@ func organizationSlug(name string) (string, error) {
 	lastDash := false
 	for _, r := range strings.ToLower(name) {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			if r <= unicode.MaxASCII {
+			if r <= 127 {
 				b.WriteRune(r)
 				lastDash = false
 			}
