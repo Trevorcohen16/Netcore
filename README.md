@@ -7,7 +7,7 @@ Netcore is an open-source foundation for network operations teams at internet se
 
 It is designed to bring infrastructure visibility, service-quality monitoring, diagnostics, and incident workflows into one operator-focused platform.
 
-> **Status:** Early development. The Go API now includes PostgreSQL migrations, initial account/session authentication, organization membership authorization, and organization-scoped site inventory endpoints. The web dashboard remains a prototype; live device polling, collector enrollment, alert delivery, and production hardening are not yet complete.
+> **Status:** Early development. The Go API includes PostgreSQL migrations, account/session authentication, organization RBAC, organization-scoped site/device inventory, and an initial collector lifecycle (one-time enrollment, machine credentials, replay-resistant heartbeat authentication, and revocation). The web dashboard remains a prototype; live device polling, telemetry ingestion, alert delivery, and production hardening are not yet complete.
 
 ## Why Netcore?
 
@@ -57,7 +57,7 @@ Netcore follows an open-core model: **Netcore Community** is developed in this p
 - Device protocols: ICMP, SNMPv3, syslog, vendor APIs
 - Deployment: Docker Compose
 
-See [Product requirements](docs/PRODUCT.md), [Architecture](docs/ARCHITECTURE.md), [Roadmap](docs/ROADMAP.md), [Site inventory API](docs/SITES.md), [Device inventory API](docs/DEVICES.md), [Collector protocol and threat model](docs/COLLECTOR.md), [Authorization](docs/AUTHORIZATION.md), and [Security](docs/SECURITY.md).
+See [Product requirements](docs/PRODUCT.md), [Architecture](docs/ARCHITECTURE.md), [Roadmap](docs/ROADMAP.md), [Site inventory API](docs/SITES.md), [Device inventory API](docs/DEVICES.md), [Collector protocol and threat model](docs/COLLECTOR.md), [Collector API](docs/COLLECTOR_API.md), [Authorization](docs/AUTHORIZATION.md), and [Security](docs/SECURITY.md).
 
 ## Quick start
 
@@ -81,6 +81,10 @@ The API listens on port 8080:
 - `GET/PATCH /api/v1/organizations/{organizationID}/sites/{siteID}` — read and rename a site
 - `GET/POST /api/v1/organizations/{organizationID}/devices` — list and register devices
 - `GET/PATCH /api/v1/organizations/{organizationID}/devices/{deviceID}` — read and update a device
+- `GET/POST /api/v1/organizations/{organizationID}/collectors` — list and register collectors (owner/admin)
+- `POST /api/v1/collector/enroll` — exchange a single-use enrollment token
+- `POST /api/v1/collector/heartbeat` — authenticated collector heartbeat
+- `POST /api/v1/organizations/{organizationID}/collectors/{collectorID}/revoke` — revoke collector credentials
 
 Protected routes require a session cookie and membership in the organization. See the API guides for request examples.
 
@@ -118,7 +122,7 @@ Dockerfile
 
 ## Current limitations
 
-Netcore is not production-ready and must not be the sole monitoring system for a live network. Authentication and the first organization authorization paths are implemented as an early slice, but they still need rate limiting, email verification/recovery, CSRF/origin protections, session management, and broader security testing. Device polling, collector enrollment, alert delivery, retention policies, and production hardening are still planned. Do not expose this development API to the public internet.
+Netcore is not production-ready and must not be the sole monitoring system for a live network. Authentication and the first organization authorization paths are implemented as an early slice, but they still need rate limiting, email verification/recovery, CSRF/origin protections, session management, and broader security testing. Device polling, telemetry ingestion, collector credential rotation, rate limiting, alert delivery, retention policies, and production hardening are still planned. Do not expose this development API to the public internet.
 
 ## Contributing
 
