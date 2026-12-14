@@ -27,50 +27,53 @@ Every milestone should include: the operational problem, concepts and vocabulary
 - Migration: a versioned database change applied consistently to development, test, and production databases.
 - Audit event: a durable record of who attempted an important action, what resource it affected, and whether it succeeded.
 
-## Database migrations: how schema changes are applied
+## Database migrations
 
-The Go API embeds the numbered SQL migration files into its binary and applies pending migrations before opening its HTTP listener. PostgreSQL stores applied versions in `schema_migrations`. Each migration runs in a transaction, and a PostgreSQL advisory lock prevents two API replicas from applying the same migration simultaneously. The runner also recognizes the original development database created by the former Docker init script and records migration 1 as its baseline.
+The Go API embeds numbered SQL migrations into its binary and applies pending migrations before opening its HTTP listener. PostgreSQL stores applied versions in `schema_migrations`. Each migration runs in a transaction, and an advisory lock prevents two API replicas from applying the same migration simultaneously. Automatic rollback is intentionally not performed at startup because dropping data is dangerous.
 
-Why this matters: a database schema is part of the application. If one developer has a new column while production does not, the application can fail in confusing ways. Versioned migrations make database changes repeatable and reviewable. The `.up.sql` file moves the schema forward; the `.down.sql` file documents a rollback, but automatic rollback is intentionally not performed at startup because dropping data is dangerous.
+## Authentication and authorization
 
-## Authentication implementation: request lifecycle
+Authentication answers "who is making this request?" Authorization answers "what is this person allowed to do?" Netcore uses a random browser session token, stores only its SHA-256 digest in PostgreSQL, and verifies it server-side. Passwords are hashed with Argon2id, a deliberately expensive password-hashing algorithm.
 
-The API exposes registration, login, logout, and session inspection. Registration creates the user, first organization, and owner membership in one database transaction. Login verifies an Argon2id password hash and creates a random session token. The browser receives that token in an HttpOnly cookie while PostgreSQL stores only its SHA-256 digest. Logout revokes the server-side session.
+Organization authorization adds a second check: the API queries `organization_memberships` for the authenticated user and the exact organization in the route. A URL organization ID is only a selector, never proof of access. Missing membership returns 404, insufficient role returns 403, and database verification failure returns 500.
 
-### Password hashing
+## Site inventory API: what we just built
 
-A password should never be stored directly. Argon2id is deliberately expensive: each guess costs meaningful CPU and memory, making large-scale password guessing more expensive if a database is stolen. Netcore uses a random salt per password and stores the encoded algorithm parameters, salt, and derived hash. During login, it recalculates the hash and compares the result in constant time. This is different from ordinary SHA-256: SHA-256 is designed to be fast, while password hashing should be intentionally slow.
+A site represents a physical or logical network location: an ISP point of presence (POP), tower, office, data centre, or customer facility. Operators need sites because devices belong to locations, outages often affect a whole location, and capacity planning needs a geographic hierarchy.
 
-### Browser sessions
+The initial API supports:
+- List an organization's sites, with a bounded result limit.
+- Create a site with a name, optional internal code, address, coordinates, and timezone.
+- Read one site scoped to the organization.
+- Rename a site.
 
-The session cookie is HttpOnly, SameSite=Lax, and Secure in production. JavaScript cannot read an HttpOnly cookie. The server hashes the presented token and looks up an unexpired, non-revoked session. This makes server-side revocation possible without storing the raw bearer token.
+Site codes are unique per organization. Coordinates are validated as a pair and checked against latitude/longitude ranges. Timezones are checked against the IANA database; for example, Uganda uses `Africa/Kampala`. We deliberately have not exposed site deletion because the current foreign key cascades deletion to devices. A destructive API needs an explicit archival and dependency policy first.
 
-## Authorization and organization scope
+### Why every query includes organization scope
 
-Authentication answers "who is making this request?" Authorization answers "what is this person allowed to do?" Netcore uses both a session and an organization membership lookup. A route such as `/api/v1/organizations/{organizationID}` only identifies the requested organization; the API must still query PostgreSQL to prove that the authenticated user is a member.
+Imagine a technician belongs to ISP A and guesses the ID of a POP belonging to ISP B. The middleware first checks membership in ISP B. Even if the user can read sites in ISP A, the membership check fails and the API returns 404. Site detail and update SQL also include both the organization ID and site ID as defence in depth.
 
-The current organization endpoints demonstrate this pattern:
-- `GET /api/v1/organizations/{organizationID}` requires `organization:read`.
-- `PATCH /api/v1/organizations/{organizationID}` requires `organization:manage`, currently owner-only.
+## PostgreSQL integration testing
 
-The middleware returns 404 for a missing membership to avoid revealing another tenant's existence, 403 when a member lacks the requested permission, and 500 when the database cannot verify membership. Distinguishing these cases matters: an outage must not be disguised as an authorization denial.
+Unit tests can prove input validation and permission matrices, but they cannot prove that PostgreSQL foreign keys, session lookups, membership queries, and handlers work together. The opt-in integration test uses a dedicated disposable database, creates two tenants and a real session, then verifies allowed and denied HTTP requests. GitHub Actions provisions PostgreSQL 16 and runs this test on every backend CI run.
 
-### Role-based access control
+To run it locally, create a disposable PostgreSQL database and set:
 
-Owners can manage the organization. Admins can manage operations and members but cannot perform owner-only organization changes. Operators can manage sites/devices and incidents. Technicians can read inventory and manage incidents. Viewers are read-only. Permissions are selected by server-side route registration; clients never submit their own role.
+```bash
+export NETCORE_TEST_DATABASE_URL='postgres://netcore:netcore@localhost:5432/netcore_test?sslmode=disable'
+cd backend
+go test ./...
+```
+
+Never point this test variable at a production database. The test applies migrations and inserts temporary records; it cleans up its own test rows.
 
 ## Important production hardening still required
 
-This is an early authentication and authorization slice, not a production-ready identity service. Add login and registration rate limits, email verification and recovery flows, security event auditing, configurable session lifetime and cleanup, CSRF/origin protection for cookie-authenticated write endpoints, and PostgreSQL integration tests. Never trust proxy-supplied client IP headers unless the deployment explicitly configures trusted proxies.
+This is an early authentication and authorization slice, not a production-ready identity service. Add login and registration rate limits, email verification and recovery flows, security event auditing, configurable session lifetime and cleanup, CSRF/origin protection for cookie-authenticated write endpoints, and broader PostgreSQL integration tests for every resource. Never trust proxy-supplied client IP headers unless the deployment explicitly configures trusted proxies.
 
-## Security rules
+## Review questions
 
-- Never store plaintext passwords or raw session/invitation tokens.
-- Derive organization scope from authenticated server-side identity and membership, never trust a browser-supplied organization ID by itself.
-- Check permissions on the server for every protected operation.
-- Add tests proving a user from organization A cannot read or modify organization B's resources.
-- Keep read-only network monitoring as the initial device interaction model.
-
-## How to review a change
-
-Ask: What operator problem does this solve? What is the trust boundary? What happens with malformed input, dependency failure, or repeated requests? Which tests prove the behavior? Does this belong in Community or Business, and why?
+1. Why does the API check membership even after a user has signed in?
+2. Why does a site detail query filter by both `organization_id` and `id`?
+3. Why is site deletion withheld until we define what happens to attached devices?
+4. What additional tests would prove that a device in one organization cannot reference another organization's site?
