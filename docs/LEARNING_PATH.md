@@ -78,3 +78,11 @@ This is the first authentication slice, not a production-ready identity service.
 ## How to review a change
 
 Ask: What operator problem does this solve? What is the trust boundary? What happens with malformed input, dependency failure, or repeated requests? Which tests prove the behavior? Does this belong in Community or Business, and why?
+
+## Authorization middleware and role-based access control
+
+Netcore now has reusable middleware for session authentication and organization permission checks. The authenticated identity is injected into request context after the server validates the session. Organization access is then looked up from `organization_memberships` for the exact organization ID in the route. A URL parameter selects the organization; it never grants access by itself.
+
+The Community role matrix is explicit: owners can manage the organization; admins can manage operations and members but cannot perform owner-only organization changes; operators can manage sites/devices and incidents; technicians can read inventory and manage incidents; viewers are read-only. Route handlers should request the narrowest permission they need.
+
+Unit tests verify the role matrix and that unauthenticated requests are rejected. These are not a substitute for PostgreSQL integration tests: before calling tenant isolation complete, test real requests with users from two separate organizations against every resource endpoint.
