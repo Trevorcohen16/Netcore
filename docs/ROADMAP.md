@@ -16,11 +16,14 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [x] Reusable authentication middleware and organization permission policy (unit-tested)
 
 ## Milestone 1 — Inventory and sites
-- [x] Organization detail API (membership-protected read)
-- [x] Organization name update API (owner-only)
-- [ ] PostgreSQL cross-tenant integration tests and resource-level authorization
-- [ ] Site and device CRUD APIs
-- [ ] Device lifecycle, labels, and import/export
+- [x] Organization detail and owner-only organization name update APIs
+- [x] Site listing, creation, detail, and rename APIs (organization-scoped)
+- [x] Site input validation: coordinate pairs/ranges, IANA timezone, field lengths, unique site codes
+- [x] PostgreSQL cross-tenant integration test for site reads and updates (runs when NETCORE_TEST_DATABASE_URL is configured)
+- [ ] Verify PostgreSQL integration test in GitHub Actions after this change
+- [ ] Site deletion and full site editing (deletion requires an explicit safe policy for linked devices/incidents)
+- [ ] Device CRUD APIs and device lifecycle
+- [ ] Device labels, bulk import/export, and inventory search
 - [ ] Basic operator web interface
 
 ## Milestone 2 — First collector
