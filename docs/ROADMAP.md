@@ -20,6 +20,7 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [ ] Site archival/deletion and complete site editing
 - [ ] Device decommissioning, metadata editing, labels, and bulk import/export
 - [ ] Inventory search, filters, and cursor pagination
+- [x] Collector protocol and threat model documented (implementation pending)
 - [ ] Collector enrollment and authenticated device telemetry
 - [ ] Basic operator web interface
 
@@ -52,7 +53,8 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [ ] MSP multi-customer workflows
 
 ## Milestone 6 — Production readiness
-- [ ] Threat model and independent security review
+- [x] Initial collector threat model documented
+- [ ] Independent security review
 - [ ] Backup/restore and upgrade testing
 - [ ] Load and soak tests
 - [ ] Observability and SLOs
