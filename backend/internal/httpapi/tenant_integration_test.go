@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -165,12 +166,23 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	nonceBytes := make([]byte, 32)
 	if _, err := rand.Read(nonceBytes); err != nil { t.Fatal(err) }
 	nonce := hex.EncodeToString(nonceBytes)
-	heartbeat := func(n string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/collector/heartbeat", strings.NewReader("{\"agent_version\":\"test-0.1\"}"))
+	signCollectorRequest := func(req *http.Request, n string, body []byte) {
+		timestamp := fmt.Sprint(time.Now().Unix())
 		req.Header.Set("Authorization", "Bearer "+credential)
 		req.Header.Set("X-Netcore-Credential-Version", fmt.Sprint(credentialVersion))
-		req.Header.Set("X-Netcore-Timestamp", fmt.Sprint(time.Now().Unix()))
+		req.Header.Set("X-Netcore-Timestamp", timestamp)
 		req.Header.Set("X-Netcore-Nonce", n)
+		key, err := hex.DecodeString(credential)
+		if err != nil { t.Fatal(err) }
+		mac := hmac.New(sha256.New, key)
+		_, _ = mac.Write([]byte(req.Method+"\\n"+req.URL.EscapedPath()+"\\n"+timestamp+"\\n"+n+"\\n"))
+		_, _ = mac.Write(body)
+		req.Header.Set("X-Netcore-Signature", hex.EncodeToString(mac.Sum(nil)))
+	}
+	heartbeat := func(n string) *httptest.ResponseRecorder {
+		body := []byte("{\"agent_version\":\"test-0.1\"}")
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/collector/heartbeat", strings.NewReader(string(body)))
+		signCollectorRequest(req, n, body)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		return rec
@@ -182,10 +194,7 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	// Desired state must contain only devices explicitly assigned to this collector.
 	desiredNonce := hex.EncodeToString(nonceBytes[:16]) + "desired-state-check"
 	desiredReq := httptest.NewRequest(http.MethodGet, "/api/v1/collector/desired-state", nil)
-	desiredReq.Header.Set("Authorization", "Bearer "+credential)
-	desiredReq.Header.Set("X-Netcore-Credential-Version", fmt.Sprint(credentialVersion))
-	desiredReq.Header.Set("X-Netcore-Timestamp", fmt.Sprint(time.Now().Unix()))
-	desiredReq.Header.Set("X-Netcore-Nonce", desiredNonce)
+	signCollectorRequest(desiredReq, desiredNonce, nil)
 	desiredRec := httptest.NewRecorder()
 	handler.ServeHTTP(desiredRec, desiredReq)
 	if desiredRec.Code != http.StatusOK {
