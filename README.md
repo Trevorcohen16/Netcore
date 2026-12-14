@@ -71,6 +71,16 @@ The API listens on port 8080:
 - `GET /readyz` — PostgreSQL readiness
 - `GET /api/v1/version` — API metadata
 
+To run the web dashboard separately:
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. The dashboard is currently a responsive UI prototype with illustrative sample data; it is not connected to live network telemetry yet.
+
 ## Repository layout
 
 ```text
