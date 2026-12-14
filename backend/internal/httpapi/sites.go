@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -145,9 +144,6 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := requestContext(r)
 	defer cancel()
-	site, err := scanSite(s.db.QueryRow(ctx, siteSelect+` WHERE false`))
-	_ = site
-	_ = err
 	var created siteResponse
 	row := s.db.QueryRow(ctx, `INSERT INTO sites
 		(organization_id, name, code, description, address, latitude, longitude, timezone)
@@ -175,10 +171,6 @@ func (s *Server) getSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	siteID := r.PathValue("siteID")
-	if _, err := netip.ParseAddr("127.0.0.1"); err != nil { // Keep validation independent of client input.
-		writeError(w, http.StatusInternalServerError, "internal_error", "The request could not be processed.")
-		return
-	}
 	ctx, cancel := requestContext(r)
 	defer cancel()
 	site, err := scanSite(s.db.QueryRow(ctx, siteSelect+` WHERE organization_id=$1 AND id=$2`, scope.ID, siteID))
@@ -211,10 +203,10 @@ func (s *Server) updateSite(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := requestContext(r)
 	defer cancel()
-	site, err := scanSite(s.db.QueryRow(ctx, siteSelect+` WHERE id = (
-		UPDATE sites SET name=$1, updated_at=now()
-		WHERE organization_id=$2 AND id=$3 RETURNING id
-	)`, input.Name, scope.ID, r.PathValue("siteID")))
+	site, err := scanSite(s.db.QueryRow(ctx, `UPDATE sites SET name=$1, updated_at=now()
+		WHERE organization_id=$2 AND id=$3
+		RETURNING id::text, name, code, description, address, latitude, longitude, timezone, created_at, updated_at`,
+		input.Name, scope.ID, r.PathValue("siteID")))
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "site_not_found", "The site was not found.")
 		return
