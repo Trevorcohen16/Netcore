@@ -7,7 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"fmt"\n\t"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -187,6 +187,41 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 		handler.ServeHTTP(rec, req)
 		return rec
 	}
+	// HMAC rejects missing signatures, body tampering, and method/path substitution.
+	unsignedBody := []byte("{\"agent_version\":\"test-0.1\"}")
+	unsignedReq := httptest.NewRequest(http.MethodPost, "/api/v1/collector/heartbeat", strings.NewReader(string(unsignedBody)))
+	unsignedReq.Header.Set("Authorization", "Bearer "+credential)
+	unsignedReq.Header.Set("X-Netcore-Credential-Version", fmt.Sprint(credentialVersion))
+	unsignedReq.Header.Set("X-Netcore-Timestamp", fmt.Sprint(time.Now().Unix()))
+	unsignedReq.Header.Set("X-Netcore-Nonce", hex.EncodeToString(nonceBytes)+"missing-signature")
+	unsignedRec := httptest.NewRecorder()
+	handler.ServeHTTP(unsignedRec, unsignedReq)
+	if unsignedRec.Code != http.StatusUnauthorized { t.Fatalf("missing HMAC signature must be rejected: got %d", unsignedRec.Code) }
+
+	tamperedNonce := hex.EncodeToString(nonceBytes)+"tampered-body-check"
+	tamperedReq := httptest.NewRequest(http.MethodPost, "/api/v1/collector/heartbeat", strings.NewReader(string(unsignedBody)))
+	signCollectorRequest(tamperedReq, tamperedNonce, unsignedBody)
+	tamperedReq.Body = io.NopCloser(strings.NewReader("{\"agent_version\":\"attacker\"}"))
+	tamperedRec := httptest.NewRecorder()
+	handler.ServeHTTP(tamperedRec, tamperedReq)
+	if tamperedRec.Code != http.StatusUnauthorized { t.Fatalf("tampered request body must be rejected: got %d", tamperedRec.Code) }
+
+	methodNonce := hex.EncodeToString(nonceBytes)+"method-substitution"
+	methodReq := httptest.NewRequest(http.MethodPost, "/api/v1/collector/heartbeat", strings.NewReader(string(unsignedBody)))
+	signCollectorRequest(methodReq, methodNonce, unsignedBody)
+	methodReq.Method = http.MethodPut
+	methodRec := httptest.NewRecorder()
+	handler.ServeHTTP(methodRec, methodReq)
+	if methodRec.Code != http.StatusUnauthorized { t.Fatalf("method substitution must invalidate HMAC: got %d", methodRec.Code) }
+
+	pathNonce := hex.EncodeToString(nonceBytes)+"path-substitution"
+	pathReq := httptest.NewRequest(http.MethodPost, "/api/v1/collector/heartbeat", strings.NewReader(string(unsignedBody)))
+	signCollectorRequest(pathReq, pathNonce, unsignedBody)
+	pathReq.URL.Path = "/api/v1/collector/desired-state"
+	pathRec := httptest.NewRecorder()
+	handler.ServeHTTP(pathRec, pathReq)
+	if pathRec.Code != http.StatusUnauthorized { t.Fatalf("path substitution must invalidate HMAC: got %d", pathRec.Code) }
+
 	if got := heartbeat(nonce); got.Code != http.StatusOK {
 		t.Fatalf("authenticated collector heartbeat should succeed: got %d, body=%s", got.Code, got.Body.String())
 	}
