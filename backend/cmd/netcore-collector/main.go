@@ -107,7 +107,7 @@ func (c *apiClient) request(ctx context.Context, method, path string, body any, 
 	key, err := hex.DecodeString(c.credential)
 	if err != nil { return errors.New("collector credential is not valid hexadecimal") }
 	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write([]byte(method+"\\n"+req.URL.EscapedPath()+"\\n"+req.Header.Get("X-Netcore-Timestamp")+"\\n"+req.Header.Get("X-Netcore-Nonce")+"\\n"))
+	_, _ = mac.Write([]byte(method+"\n"+req.URL.EscapedPath()+"\n"+req.Header.Get("X-Netcore-Timestamp")+"\n"+req.Header.Get("X-Netcore-Nonce")+"\n"))
 	_, _ = mac.Write(payload)
 	req.Header.Set("X-Netcore-Signature", hex.EncodeToString(mac.Sum(nil)))
 	resp, err := c.http.Do(req)
