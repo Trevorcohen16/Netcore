@@ -137,21 +137,19 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_site", err.Error())
 		return
 	}
-	if input.Code != "" && strings.ContainsAny(input.Code, " 	
-") {
+	if input.Code != "" && strings.ContainsAny(input.Code, " \\t\\r\\n") {
 		writeError(w, http.StatusBadRequest, "invalid_site_code", "Site code cannot contain whitespace.")
 		return
 	}
 	ctx, cancel := requestContext(r)
 	defer cancel()
-	var created siteResponse
 	row := s.db.QueryRow(ctx, `INSERT INTO sites
 		(organization_id, name, code, description, address, latitude, longitude, timezone)
 		VALUES ($1, $2, NULLIF($3,''), NULLIF($4,''), NULLIF($5,''), $6, $7, $8)
 		RETURNING id::text, name, code, description, address, latitude, longitude, timezone, created_at, updated_at`,
 		scope.ID, input.Name, input.Code, input.Description, input.Address,
 		input.Latitude, input.Longitude, input.Timezone)
-	created, err = scanSite(row)
+	created, err := scanSite(row)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
