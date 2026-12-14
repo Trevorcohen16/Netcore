@@ -21,14 +21,16 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [ ] Device decommissioning, metadata editing, labels, and bulk import/export
 - [ ] Inventory search, filters, and cursor pagination
 - [x] Collector protocol and threat model documented (implementation pending)
-- [ ] Collector enrollment and authenticated device telemetry
+- [x] Collector registration, one-time enrollment, hashed credentials, heartbeat authentication, replay protection, and revocation
+- [ ] Desired-state delivery and authenticated device telemetry
 - [ ] Basic operator web interface
 
 ## Milestone 2 — First collector
-- [ ] Collector enrollment, revocation, and key rotation
+- [x] Collector enrollment and revocation
+- [ ] Credential rotation
 - [ ] ICMP availability and latency checks
 - [ ] Poll scheduling, timeouts, jitter, and concurrency limits
-- [ ] Authenticated ingestion
+- [ ] Authenticated telemetry ingestion
 - [ ] Online / degraded / unreachable / unknown states
 
 ## Milestone 3 — Incidents and notifications
