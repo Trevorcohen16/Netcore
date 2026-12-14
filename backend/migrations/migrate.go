@@ -9,18 +9,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 //go:embed *.up.sql
 var migrationFiles embed.FS
-
-type migration struct {
-	version int64
-	name    string
-	sql     string
-}
 
 // Apply runs embedded, forward-only migrations in version order.
 // A PostgreSQL advisory lock prevents two API instances from migrating at once.
@@ -97,7 +90,7 @@ func Apply(ctx context.Context, pool *pgxpool.Pool) error {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("apply migration %s: %w", name, err)
 		}
-		if err := tx.Commit(ctx); err != nil && err != pgx.ErrTxClosed {
+		if err := tx.Commit(ctx); err != nil {
 			return fmt.Errorf("commit migration %s: %w", name, err)
 		}
 	}
