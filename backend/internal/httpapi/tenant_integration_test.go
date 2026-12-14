@@ -40,7 +40,7 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	suffix := hex.EncodeToString(suffixBytes)
-	var userID, orgA, orgB, siteA, siteB string
+	var userID, orgA, orgB, siteA, siteB, deviceA, deviceB string
 	err = pool.QueryRow(ctx, "INSERT INTO users(email, display_name) VALUES ($1, 'Tenant Test User') RETURNING id::text", "tenant-test-"+suffix+"@example.test").Scan(&userID)
 	if err != nil {
 		t.Fatalf("create test user: %v", err)
@@ -69,6 +69,13 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 		t.Fatalf("create site B: %v", err)
 	}
 
+	if err := pool.QueryRow(ctx, "INSERT INTO devices(organization_id,site_id,name,management_address,device_type) VALUES ($1,$2,'Router A','192.0.2.10','router') RETURNING id::text", orgA, siteA).Scan(&deviceA); err != nil {
+		t.Fatalf("create device A: %v", err)
+	}
+	if err := pool.QueryRow(ctx, "INSERT INTO devices(organization_id,site_id,name,management_address,device_type) VALUES ($1,$2,'Router B','192.0.2.10','router') RETURNING id::text", orgB, siteB).Scan(&deviceB); err != nil {
+		t.Fatalf("create device B: %v", err)
+	}
+
 	rawToken := make([]byte, 32)
 	if _, err := rand.Read(rawToken); err != nil {
 		t.Fatal(err)
@@ -95,6 +102,19 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if otherSite.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant read should be concealed as 404: got %d, body=%s", otherSite.Code, otherSite.Body.String())
 	}
+	ownDevice := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/devices/%s", orgA, deviceA), "")
+	if ownDevice.Code != http.StatusOK {
+		t.Fatalf("member should read own organization's device: got %d, body=%s", ownDevice.Code, ownDevice.Body.String())
+	}
+	otherDevice := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/devices/%s", orgB, deviceB), "")
+	if otherDevice.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant device read should be concealed as 404: got %d, body=%s", otherDevice.Code, otherDevice.Body.String())
+	}
+	otherDeviceUpdate := request(http.MethodPatch, fmt.Sprintf("/api/v1/organizations/%s/devices/%s", orgB, deviceB), "{\"name\":\"Compromised Router\"}")
+	if otherDeviceUpdate.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant device update should be concealed as 404: got %d, body=%s", otherDeviceUpdate.Code, otherDeviceUpdate.Body.String())
+	}
+
 	otherUpdate := request(http.MethodPatch, fmt.Sprintf("/api/v1/organizations/%s/sites/%s", orgB, siteB), "{\"name\":\"Compromised\"}")
 	if otherUpdate.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant update should be concealed as 404: got %d, body=%s", otherUpdate.Code, otherUpdate.Body.String())
