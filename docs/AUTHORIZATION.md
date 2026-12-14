@@ -38,6 +38,16 @@ An organization ID in a URL is not proof of access. A missing membership returns
 
 Device creation requires a site ID belonging to the same organization. The API uses an organization-scoped `INSERT ... SELECT`, and a composite foreign key independently enforces the relationship. Management addresses are parsed as unicast IPv4/IPv6 addresses and stored as PostgreSQL `INET`. Device status is system-owned and starts as `unknown`; clients cannot mark a device healthy. PATCH requires a name and may also change `monitoring_enabled`.
 
+## Collector management endpoints
+
+| Method | Endpoint | Permission |
+|---|---|---|
+| GET | `/api/v1/organizations/{organizationID}/collectors` | `collectors:manage` |
+| POST | `/api/v1/organizations/{organizationID}/collectors` | `collectors:manage` |
+| POST | `/api/v1/organizations/{organizationID}/collectors/{collectorID}/revoke` | `collectors:manage` |
+
+`collectors:manage` is granted to owners and admins only. Collector machine endpoints use a separate credential identity and do not accept organization IDs from the machine client. See [Collector API](COLLECTOR_API.md).
+
 ## Community role policy
 
 | Role | Read inventory | Manage sites/devices | Manage incidents | Manage members | Organization settings |
