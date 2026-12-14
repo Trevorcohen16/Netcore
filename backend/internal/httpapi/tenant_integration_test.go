@@ -30,7 +30,7 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect test database: %v", err)
 	}
-	defer pool.Close()
+	t.Cleanup(func() { pool.Close() })
 	if err := migrations.Apply(ctx, pool); err != nil {
 		t.Fatalf("apply migrations: %v", err)
 	}
