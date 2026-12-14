@@ -1,6 +1,11 @@
 package httpapi
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 func TestValidateDeviceInput(t *testing.T) {
 	input := deviceInput{
@@ -54,6 +59,28 @@ func TestValidateDeviceInputRejectsUnspecifiedAndMulticast(t *testing.T) {
 		}
 		if _, err := validateDeviceInput(&input); err == nil {
 			t.Errorf("expected address %q to be rejected", address)
+		}
+	}
+}
+
+func TestDeviceRoutesRequireAuthentication(t *testing.T) {
+	handler := New(nil)
+	routes := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodGet, "/api/v1/organizations/00000000-0000-4000-8000-000000000001/devices", ""},
+		{http.MethodPost, "/api/v1/organizations/00000000-0000-4000-8000-000000000001/devices", `{"site_id":"00000000-0000-4000-8000-000000000002","name":"Core Router","management_address":"192.0.2.1"}`},
+		{http.MethodGet, "/api/v1/organizations/00000000-0000-4000-8000-000000000001/devices/00000000-0000-4000-8000-000000000003", ""},
+		{http.MethodPatch, "/api/v1/organizations/00000000-0000-4000-8000-000000000001/devices/00000000-0000-4000-8000-000000000003", `{"name":"Updated Router"}`},
+	}
+	for _, route := range routes {
+		req := httptest.NewRequest(route.method, route.path, strings.NewReader(route.body))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s: expected %d, got %d", route.method, route.path, http.StatusUnauthorized, rec.Code)
 		}
 	}
 }
