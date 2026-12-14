@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -102,6 +104,12 @@ func (c *apiClient) request(ctx context.Context, method, path string, body any, 
 	req.Header.Set("X-Netcore-Credential-Version", strconv.FormatInt(c.credentialVersion, 10))
 	req.Header.Set("X-Netcore-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
 	req.Header.Set("X-Netcore-Nonce", hex.EncodeToString(nonceBytes))
+	key, err := hex.DecodeString(c.credential)
+	if err != nil { return errors.New("collector credential is not valid hexadecimal") }
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte(method+"\\n"+req.URL.EscapedPath()+"\\n"+req.Header.Get("X-Netcore-Timestamp")+"\\n"+req.Header.Get("X-Netcore-Nonce")+"\\n"))
+	_, _ = mac.Write(payload)
+	req.Header.Set("X-Netcore-Signature", hex.EncodeToString(mac.Sum(nil)))
 	resp, err := c.http.Do(req)
 	if err != nil { return fmt.Errorf("Netcore API request: %w", err) }
 	defer resp.Body.Close()
