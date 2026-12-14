@@ -2,7 +2,8 @@ package httpapi
 
 import (
 	"context"
-	"net/http"\n\t"time"
+	"net/http"
+	"time"
 )
 
 type requestIdentity struct {
