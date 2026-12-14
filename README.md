@@ -44,6 +44,10 @@ Netcore aims to make these workflows observable and actionable, especially for s
 
 **MVP focus:** inventory, site/device health, availability and latency checks, incident workflows, and an operator dashboard. Billing and payment processing are intentionally deferred; Netcore should integrate with established ISP billing/RADIUS platforms before attempting to replace them.
 
+## Editions
+
+Netcore follows an open-core model: **Netcore Community** is developed in this public MIT-licensed repository and remains useful as a self-hosted product. **Netcore Business** will be developed separately in a private repository for proprietary commercial capabilities and managed services. We will not place private business logic, customer data, secrets, or paid deployment configuration in this public repository. See [Editions and repository strategy](docs/EDITIONS.md).
+
 ## Technology direction
 
 - API and collectors: Go
