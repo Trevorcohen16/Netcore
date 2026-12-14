@@ -5,25 +5,22 @@
 Features are complete only when tests, documentation, and safe failure behavior are included.
 
 ## Milestone 0 — Foundation
-- [x] Product definition and target users
-- [x] Architecture and security principles
-- [x] Go API runtime and PostgreSQL health check
+- [x] Product definition, architecture, and security principles
+- [x] Go API runtime, PostgreSQL readiness, and versioned migrations
 - [x] Initial tenant-aware database schema
-- [x] CI backend tests/build and frontend lint/build
-- [x] Versioned PostgreSQL migration runner (startup application, migration ledger, transaction, advisory lock)
-- [x] Authentication data model (sessions and invitations)
-- [x] Registration, login, logout, and session verification endpoint
-- [x] Reusable authentication middleware and organization permission policy (unit-tested)
+- [x] Registration, login, logout, session verification, and organization RBAC
 
 ## Milestone 1 — Inventory and sites
 - [x] Organization detail and owner-only organization name update APIs
 - [x] Site listing, creation, detail, and rename APIs (organization-scoped)
-- [x] Site input validation: coordinate pairs/ranges, IANA timezone, field lengths, unique site codes
-- [x] PostgreSQL cross-tenant integration test for site reads and updates (runs when NETCORE_TEST_DATABASE_URL is configured)
-- [ ] Verify PostgreSQL integration test in GitHub Actions after this change
-- [ ] Site deletion and full site editing (deletion requires an explicit safe policy for linked devices/incidents)
-- [ ] Device CRUD APIs and device lifecycle
-- [ ] Device labels, bulk import/export, and inventory search
+- [x] Device listing, creation, detail, rename, and monitoring toggle APIs (organization-scoped)
+- [x] Site/device input validation and organization/site relationship enforcement
+- [x] PostgreSQL integration tests proving cross-tenant site and device reads/updates are denied
+- [x] GitHub Actions PostgreSQL 16 service runs the integration suite
+- [ ] Site archival/deletion and complete site editing
+- [ ] Device decommissioning, metadata editing, labels, and bulk import/export
+- [ ] Inventory search, filters, and cursor pagination
+- [ ] Collector enrollment and authenticated device telemetry
 - [ ] Basic operator web interface
 
 ## Milestone 2 — First collector
