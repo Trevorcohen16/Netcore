@@ -69,7 +69,7 @@ func (s *Server) createCollector(w http.ResponseWriter, r *http.Request) {
 	var collectorID string
 	err = tx.QueryRow(ctx, `INSERT INTO collectors
 		(organization_id, site_id, name, enrollment_token_hash, enrollment_expires_at)
-		VALUES ($1, NULLIF($2,'')::uuid, $3, $4, now() + interval '15 minutes')
+		VALUES ($1, NULLIF($2::text,'')::uuid, $3, $4, now() + interval '15 minutes')
 		RETURNING id::text`, scope.ID, input.SiteID, input.Name, tokenHash[:]).Scan(&collectorID)
 	if err != nil {
 		writeError(w, 500, "collector_create_failed", "The collector could not be created.")
@@ -79,7 +79,7 @@ func (s *Server) createCollector(w http.ResponseWriter, r *http.Request) {
 		tag, insertErr := tx.Exec(ctx, `INSERT INTO collector_device_assignments (organization_id, collector_id, device_id)
 			SELECT $1, $2, d.id FROM devices d
 			WHERE d.organization_id=$1 AND d.id=$3 AND d.monitoring_enabled=true
-			AND ($4='' OR d.site_id=$4::uuid)`, scope.ID, collectorID, deviceID, input.SiteID)
+			AND ($4::text='' OR d.site_id=NULLIF($4::text,'')::uuid)`, scope.ID, collectorID, deviceID, input.SiteID)
 		if insertErr != nil || tag.RowsAffected() != 1 {
 			writeError(w, 400, "invalid_device_assignment", "Every assigned device must be enabled for monitoring and belong to this organization and selected site.")
 			return
