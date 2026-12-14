@@ -13,7 +13,7 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [x] Versioned PostgreSQL migration runner (startup application, migration ledger, transaction, advisory lock)
 - [x] Authentication data model (sessions and invitations)
 - [x] Registration, login, logout, and session verification endpoint
-- [ ] Reusable authentication middleware and organization membership authorization
+- [x] Reusable authentication middleware and organization permission policy (unit-tested)\n- [ ] PostgreSQL cross-tenant integration tests and resource-level authorization
 
 ## Milestone 1 — Inventory and sites
 - [ ] Organization, site, and device APIs
