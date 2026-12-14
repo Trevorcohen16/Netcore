@@ -3,6 +3,9 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
+	"crypto/hmac"
+	"crypto/subtle"
+	"io"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -164,6 +167,20 @@ func (s *Server) collectorAuth(next http.Handler) http.Handler {
 		}
 		nonce:=r.Header.Get("X-Netcore-Nonce")
 		if len(nonce)<32 || len(nonce)>128 { writeError(w,401,"collector_nonce_invalid","A unique request nonce is required."); return }
+		body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		if readErr != nil { writeError(w, 413, "collector_body_too_large", "Collector request body is too large."); return }
+		r.Body.Close()
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		key, decodeErr := hex.DecodeString(credential)
+		if decodeErr != nil { writeError(w,401,"collector_unauthorized","Collector authentication is required."); return }
+		mac := hmac.New(sha256.New, key)
+		_, _ = mac.Write([]byte(r.Method+"\n"+r.URL.EscapedPath()+"\n"+strconv.FormatInt(ts,10)+"\n"+nonce+"\n"))
+		_, _ = mac.Write(body)
+		expectedSignature := hex.EncodeToString(mac.Sum(nil))
+		providedSignature := r.Header.Get("X-Netcore-Signature")
+		if len(providedSignature) != len(expectedSignature) || subtle.ConstantTimeCompare([]byte(providedSignature), []byte(expectedSignature)) != 1 {
+			writeError(w,401,"collector_signature_invalid","Collector request signature is invalid."); return
+		}
 		hash:=sha256.Sum256([]byte(credential))
 		nonceHash:=sha256.Sum256([]byte(nonce))
 		ctx,cancel:=requestContext(r); defer cancel()
@@ -184,6 +201,65 @@ func (s *Server) collectorAuth(next http.Handler) http.Handler {
 
 type collectorIdentity struct { ID string; OrganizationID string }
 type collectorContextKey struct{}
+
+type collectorMeasurementRequest struct {
+	Measurements []struct {
+		MeasurementID string `json:"measurement_id"`
+		DeviceID string `json:"device_id"`
+		CheckType string `json:"check_type"`
+		Result string `json:"result"`
+		ObservedAt time.Time `json:"observed_at"`
+		LatencyMS *float64 `json:"latency_ms"`
+		PacketsSent int `json:"packets_sent"`
+		PacketsReceived int `json:"packets_received"`
+		ConfigVersion int64 `json:"config_version"`
+	} `json:"measurements"`
+}
+
+func (s *Server) ingestCollectorMeasurements(w http.ResponseWriter, r *http.Request) {
+	identity, ok := r.Context().Value(collectorContextKey{}).(collectorIdentity)
+	if !ok { writeError(w,500,"collector_scope_missing","Collector identity could not be verified."); return }
+	var input collectorMeasurementRequest
+	if err := decodeJSON(w,r,&input); err != nil { writeError(w,400,"invalid_request","Provide a valid measurement batch."); return }
+	if len(input.Measurements)==0 || len(input.Measurements)>100 { writeError(w,400,"invalid_batch_size","Submit between 1 and 100 measurements."); return }
+	ctx,cancel:=requestContext(r); defer cancel()
+	tx,err:=s.db.Begin(ctx)
+	if err!=nil { writeError(w,503,"temporarily_unavailable","Please try again shortly."); return }
+	defer func(){ _=tx.Rollback(ctx) }()
+	accepted,duplicates:=0,0
+	for _,m:=range input.Measurements {
+		if !organizationIDPattern.MatchString(m.DeviceID) || !organizationIDPattern.MatchString(m.MeasurementID) ||
+			m.CheckType!="icmp" || (m.Result!="success" && m.Result!="timeout" && m.Result!="error") ||
+			m.PacketsSent<1 || m.PacketsSent>20 || m.PacketsReceived<0 || m.PacketsReceived>m.PacketsSent ||
+			m.ConfigVersion!=collectorConfigVersion || m.ObservedAt.IsZero() ||
+			time.Since(m.ObservedAt)>10*time.Minute || m.ObservedAt.Sub(time.Now())>2*time.Minute ||
+			(m.Result=="success" && m.PacketsReceived==0) || (m.Result!="success" && m.PacketsReceived!=0) {
+			writeError(w,400,"invalid_measurement","A measurement contains invalid fields or is outside the accepted time window."); return
+		}
+		if m.LatencyMS!=nil && (*m.LatencyMS<0 || *m.LatencyMS>600000) {
+			writeError(w,400,"invalid_latency","Latency must be between 0 and 600000 milliseconds."); return
+		}
+		var assigned bool
+		if err=tx.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM collector_device_assignments a JOIN devices d ON d.id=a.device_id AND d.organization_id=a.organization_id WHERE a.organization_id=$1 AND a.collector_id=$2 AND a.device_id=$3 AND d.monitoring_enabled=true)`,identity.OrganizationID,identity.ID,m.DeviceID).Scan(&assigned); err!=nil {
+			writeError(w,500,"measurement_validation_failed","Measurement assignment could not be verified."); return
+		}
+		if !assigned { writeError(w,403,"device_not_assigned","Collector is not assigned to this enabled device."); return }
+		tag,insertErr:=tx.Exec(ctx,`INSERT INTO collector_measurements
+			(organization_id,collector_id,device_id,measurement_id,check_type,result,observed_at,latency_ms,packets_sent,packets_received,config_version)
+			VALUES ($1,$2,$3,$4,'icmp',$5,$6,$7,$8,$9,$10) ON CONFLICT (collector_id,measurement_id) DO NOTHING`,
+			identity.OrganizationID,identity.ID,m.DeviceID,m.MeasurementID,m.Result,m.ObservedAt,m.LatencyMS,m.PacketsSent,m.PacketsReceived,m.ConfigVersion)
+		if insertErr!=nil { writeError(w,500,"measurement_store_failed","Measurements could not be stored."); return }
+		if tag.RowsAffected()==0 { duplicates++; continue }
+		accepted++
+		status:="offline"
+		if m.Result=="success" { status="online" }
+		if _,err=tx.Exec(ctx,`UPDATE devices SET status=$1,last_seen_at=CASE WHEN $1='online' THEN $2 ELSE last_seen_at END,updated_at=now() WHERE id=$3 AND organization_id=$4`,status,m.ObservedAt,m.DeviceID,identity.OrganizationID); err!=nil {
+			writeError(w,500,"device_status_update_failed","Device status could not be updated."); return
+		}
+	}
+	if err=tx.Commit(ctx); err!=nil { writeError(w,500,"measurement_commit_failed","Measurements could not be committed."); return }
+	writeJSON(w,200,map[string]int{"accepted":accepted,"duplicates":duplicates})
+}
 
 func (s *Server) collectorHeartbeat(w http.ResponseWriter,r *http.Request) {
 	identity,ok:=r.Context().Value(collectorContextKey{}).(collectorIdentity)
