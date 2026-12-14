@@ -103,7 +103,7 @@ func (s *Server) requireOrganizationPermission(wanted permission, next http.Hand
 		}
 		organizationID := r.PathValue("organizationID")
 		if !organizationIDPattern.MatchString(organizationID) {
-			writeError(w, http.StatusBadRequest, "organization_required", "An organization ID is required.")
+			writeError(w, http.StatusBadRequest, "invalid_organization_id", "A valid organization ID is required.")
 			return
 		}
 
