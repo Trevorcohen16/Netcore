@@ -175,7 +175,7 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 		key, err := hex.DecodeString(credential)
 		if err != nil { t.Fatal(err) }
 		mac := hmac.New(sha256.New, key)
-		_, _ = mac.Write([]byte(req.Method+"\\n"+req.URL.EscapedPath()+"\\n"+timestamp+"\\n"+n+"\\n"))
+		_, _ = mac.Write([]byte(req.Method+"\n"+req.URL.EscapedPath()+"\n"+timestamp+"\n"+n+"\n"))
 		_, _ = mac.Write(body)
 		req.Header.Set("X-Netcore-Signature", hex.EncodeToString(mac.Sum(nil)))
 	}
