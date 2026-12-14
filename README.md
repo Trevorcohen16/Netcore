@@ -1,0 +1,106 @@
+# Netcore
+### Network Operations & Intelligence Platform
+
+**Monitor infrastructure. Understand service quality. Resolve incidents faster.**
+
+Netcore is an open-source foundation for network operations teams at internet service providers (ISPs), wireless ISPs (WISPs), managed service providers (MSPs), and organizations with distributed networks.
+
+It is designed to bring infrastructure visibility, service-quality monitoring, diagnostics, and incident workflows into one operator-focused platform.
+
+> **Status:** Early development. This first commit establishes the product definition, architecture, security principles, database foundation, and a runnable Go API health service. Device polling, authentication, subscriber workflows, and the operator UI are not yet implemented.
+
+## Why Netcore?
+
+Network operators often rely on disconnected tools and manual processes to answer:
+- Which sites, links, and devices are unhealthy?
+- When did an outage begin, and what else may be affected?
+- Is a complaint caused by the access network, an upstream link, DNS, or customer equipment?
+- Where are bandwidth bottlenecks developing?
+- Which incidents remain unresolved, and who owns them?
+
+Netcore aims to make these workflows observable and actionable, especially for small and growing operators.
+
+## Who it serves
+
+| Audience | Operational needs |
+| --- | --- |
+| ISPs and WISPs | Core/access network, towers, backhaul, routers, and service availability |
+| MSPs | Secure monitoring across multiple customer environments |
+| Enterprise IT | Branch, campus, server, switch, firewall, and Wi-Fi operations |
+| Schools, hotels, multi-site businesses | Connectivity reliability and faster fault isolation |
+
+## Product modules
+
+1. Infrastructure inventory and monitoring.
+2. ISP/WISP site, tower, backhaul, and access-network visibility.
+3. Traffic, interface utilization, and capacity analytics.
+4. Network topology and geographic site maps.
+5. Diagnostics: reachability, latency, packet loss, DNS, and route checks.
+6. Alerts and incident lifecycle management.
+7. IPv4/IPv6 address and subnet management.
+8. Multi-organization operations for MSPs.
+9. Integrations with SNMP, syslog, RADIUS, billing, and vendor APIs.
+10. Reporting and evidence-grounded troubleshooting assistance.
+
+**MVP focus:** inventory, site/device health, availability and latency checks, incident workflows, and an operator dashboard. Billing and payment processing are intentionally deferred; Netcore should integrate with established ISP billing/RADIUS platforms before attempting to replace them.
+
+## Technology direction
+
+- API and collectors: Go
+- Web application: Next.js + TypeScript
+- Database: PostgreSQL
+- Metrics: PostgreSQL initially; evaluate TimescaleDB when scale justifies it
+- Device protocols: ICMP, SNMPv3, syslog, vendor APIs
+- Deployment: Docker Compose
+
+See [Product requirements](docs/PRODUCT.md), [Architecture](docs/ARCHITECTURE.md), [Roadmap](docs/ROADMAP.md), and [Security](docs/SECURITY.md).
+
+## Quick start
+
+Requirements: Go 1.23+, Docker, Docker Compose.
+
+```bash
+git clone https://github.com/Trevorcohen16/Netcore.git
+cd Netcore
+cp .env.example .env
+docker compose up --build
+```
+
+The API listens on port 8080:
+- `GET /healthz` — process liveness
+- `GET /readyz` — PostgreSQL readiness
+- `GET /api/v1/version` — API metadata
+
+## Repository layout
+
+```text
+backend/
+  cmd/netcore-api/       API entry point
+  internal/config/       Environment configuration
+  internal/httpapi/      HTTP routes and handlers
+  internal/store/        PostgreSQL connection
+  migrations/            Database schema
+docs/                    Product, architecture, roadmap, security
+docker-compose.yml
+Dockerfile
+```
+
+## Development principles
+
+- Secure by default: tenant isolation, least privilege, encrypted transport, auditable changes.
+- Read-only monitoring before remote configuration or remediation.
+- Vendor-neutral interfaces and documented integrations.
+- Distinguish missing telemetry from healthy status.
+- Testable, observable services and reproducible deployments.
+
+## Current limitations
+
+Netcore is not production-ready and must not be the sole monitoring system for a live network. Authentication, tenant authorization, device polling, alert delivery, retention policies, and production hardening are still planned. Do not expose this development API to the public internet.
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [Security](docs/SECURITY.md) before contributing.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
