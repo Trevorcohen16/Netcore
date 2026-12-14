@@ -1,0 +1,8 @@
+DROP TABLE IF EXISTS audit_events;
+DROP TABLE IF EXISTS incidents;
+DROP TABLE IF EXISTS measurements;
+DROP TABLE IF EXISTS devices;
+DROP TABLE IF EXISTS sites;
+DROP TABLE IF EXISTS organization_memberships;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS organizations;
