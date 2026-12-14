@@ -12,6 +12,7 @@ import (
 
 	"github.com/Trevorcohen16/Netcore/backend/internal/config"
 	"github.com/Trevorcohen16/Netcore/backend/internal/httpapi"
+	"github.com/Trevorcohen16/Netcore/backend/migrations"
 	"github.com/Trevorcohen16/Netcore/backend/internal/store"
 )
 
@@ -27,6 +28,14 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
+
+	migrationCtx, migrationCancel := context.WithTimeout(ctx, 30*time.Second)
+	if err := migrations.Apply(migrationCtx, db); err != nil {
+		migrationCancel()
+		logger.Error("database migrations failed", "error", err)
+		os.Exit(1)
+	}
+	migrationCancel()
 
 	server := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: httpapi.New(db),
