@@ -12,7 +12,7 @@ The Community API now supports the first collector lifecycle slice:
 - Collector requests authenticate with a bearer credential, credential version, timestamp, and unique nonce.
 - A replayed nonce is rejected.
 - Collectors can send authenticated heartbeats.
-- Organization owners/admins can list and revoke collectors.
+- Organization owners/admins can list, rotate, and revoke collectors.
 - Collector lifecycle events are stored without secret material.
 
 The collector management permission is `collectors:manage`, granted to organization owners and admins.
@@ -72,6 +72,12 @@ The timestamp must be within five minutes of server time. Each nonce can be used
 
 Requires owner/admin permission. Returns status, site, agent version, last heartbeat, and lifecycle timestamps. Credentials and token hashes are never returned.
 
+### Rotate collector credential
+
+`POST /api/v1/organizations/{organizationID}/collectors/{collectorID}/rotate`
+
+Rotation immediately invalidates the previous credential, increments the credential version, and returns a new credential once. Store it securely; it cannot be retrieved later.
+
 ### Revoke collector
 
 `POST /api/v1/organizations/{organizationID}/collectors/{collectorID}/revoke`
@@ -80,4 +86,4 @@ Revocation clears the active credential and enrollment token. Subsequent machine
 
 ## Security and operational limitations
 
-This is an early implementation, not a production-ready collector deployment. Before production use, add distributed rate limiting, bounded nonce cleanup, credential rotation, desired-state delivery, telemetry ingestion, security event monitoring, and independent review. The current heartbeat endpoint does not yet poll devices or report device health. Do not expose the API over plaintext HTTP or deploy collectors to networks without operator approval.
+This is an early implementation, not a production-ready collector deployment. Before production use, add distributed rate limiting, bounded nonce cleanup, request-body HMAC/signature binding, desired-state delivery, telemetry ingestion, security event monitoring, and independent review. The current heartbeat endpoint does not yet poll devices or report device health. Do not expose the API over plaintext HTTP or deploy collectors to networks without operator approval.
