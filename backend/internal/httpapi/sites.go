@@ -137,7 +137,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_site", err.Error())
 		return
 	}
-	if input.Code != "" && strings.ContainsAny(input.Code, " \\t\\r\\n") {
+	if input.Code != "" && strings.ContainsAny(input.Code, " \t\r\n") {
 		writeError(w, http.StatusBadRequest, "invalid_site_code", "Site code cannot contain whitespace.")
 		return
 	}
