@@ -1,6 +1,6 @@
 # Roadmap
 
-> Edition policy: implement the broadly useful, self-hostable capabilities in **Netcore Community** (this public repository). Proprietary hosted operations and advanced commercial services belong in the separate private **Netcore Business** repository. See [EDITIONS.md](EDITIONS.md).
+> Edition policy: implement broadly useful, self-hostable capabilities in **Netcore Community** (this public repository). Proprietary hosted operations and advanced commercial services belong in the separate private **Netcore Business** repository. See [EDITIONS.md](EDITIONS.md).
 
 Features are complete only when tests, documentation, and safe failure behavior are included.
 
@@ -9,15 +9,17 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [x] Architecture and security principles
 - [x] Go API runtime and PostgreSQL health check
 - [x] Initial tenant-aware database schema
-- [ ] CI and linting verification
+- [x] CI backend tests/build and frontend lint/build
 - [x] Versioned PostgreSQL migration runner (startup application, migration ledger, transaction, advisory lock)
 - [x] Authentication data model (sessions and invitations)
 - [x] Registration, login, logout, and session verification endpoint
-- [x] Reusable authentication middleware and organization permission policy (unit-tested)\n- [ ] PostgreSQL cross-tenant integration tests and resource-level authorization
+- [x] Reusable authentication middleware and organization permission policy (unit-tested)
 
 ## Milestone 1 — Inventory and sites
-- [ ] Organization, site, and device APIs
-- [ ] Role-based authorization and tenant isolation tests
+- [x] Organization detail API (membership-protected read)
+- [x] Organization name update API (owner-only)
+- [ ] PostgreSQL cross-tenant integration tests and resource-level authorization
+- [ ] Site and device CRUD APIs
 - [ ] Device lifecycle, labels, and import/export
 - [ ] Basic operator web interface
 
