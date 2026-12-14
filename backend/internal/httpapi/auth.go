@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -145,11 +146,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	var user authUser
-	var passwordHash *string
+	var passwordHash sql.NullString
 	err := s.db.QueryRow(ctx, `SELECT id::text, email, display_name, password_hash
 		FROM users WHERE email=$1`, input.Email).
 		Scan(&user.ID, &user.Email, &user.DisplayName, &passwordHash)
-	if err != nil || passwordHash == nil || !auth.VerifyPassword(*passwordHash, input.Password) {
+	if err != nil || !passwordHash.Valid || !auth.VerifyPassword(passwordHash.String, input.Password) {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Email or password is incorrect.")
 		return
 	}
