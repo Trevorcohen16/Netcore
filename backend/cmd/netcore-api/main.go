@@ -38,7 +38,7 @@ func main() {
 	migrationCancel()
 
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: httpapi.New(db),
+		Addr: cfg.HTTPAddr, Handler: httpapi.NewWithCookieSecure(db, cfg.Environment == "production"),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
