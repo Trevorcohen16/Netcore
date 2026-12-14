@@ -92,4 +92,4 @@ Every tenant-owned record must carry an organization identifier or be reachable 
 - Track collector lag, poll duration, failures, ingestion errors, and database pool saturation.
 - Define backup, restore, upgrade, and rollback procedures before production use.
 
-See [SECURITY.md](SECURITY.md) for security boundaries.
+See [COLLECTOR.md](COLLECTOR.md) for the collector enrollment protocol, telemetry contract, and threat model. See [SECURITY.md](SECURITY.md) for platform-wide security boundaries.
