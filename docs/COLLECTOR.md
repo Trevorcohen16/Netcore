@@ -152,6 +152,10 @@ These routes are proposed and are not implemented yet:
 
 The exact permission mapping, request/response schemas, database constraints, rate limits, and OpenAPI definitions must be finalized alongside implementation.
 
+## Implemented first slice
+
+Collector registration, single-use enrollment, hashed machine credentials, timestamp-and-nonce authenticated heartbeats, owner/admin listing and revocation, and lifecycle audit events are now implemented in the Community API. See [COLLECTOR_API.md](COLLECTOR_API.md) for request examples and the current limitations. Desired-state delivery and telemetry ingestion remain planned.
+
 ## Implementation sequence
 
 1. Add collector registration, enrollment-token, credential, assignment, and audit schema.
