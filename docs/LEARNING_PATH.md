@@ -27,11 +27,17 @@ Every milestone should include: the operational problem, concepts and vocabulary
 - Migration: a versioned database change applied consistently to development, test, and production databases.
 - Audit event: a durable record of who attempted an important action, what resource it affected, and whether it succeeded.
 
+## Database migrations: how schema changes are applied
+
+The Go API embeds the numbered SQL migration files into its binary and applies pending migrations before opening its HTTP listener. PostgreSQL stores applied versions in `schema_migrations`. Each migration runs in a transaction, and a PostgreSQL advisory lock prevents two API replicas from applying the same migration simultaneously. The runner also recognizes the original development database created by the former Docker init script and records migration 1 as its baseline.
+
+Why this matters: a database schema is part of the application. If one developer has a new column while production does not, the application can fail in confusing ways. Versioned migrations make database changes repeatable and reviewable. The `.up.sql` file moves the schema forward; the `.down.sql` file documents a rollback, but automatic rollback is intentionally not performed at startup because dropping data is dangerous.
+
 ## Current milestone: identity data foundations
 
 The first authentication migration adds server-side sessions with token hashes, expiry, revocation, and basic client metadata. It also adds organization invitations with a role, expiry, acceptance/revocation state, and one pending invitation per organization/email.
 
-It does not implement login, password hashing, cookies, invitation delivery, or authorization yet. The API must not treat the presence of these tables as proof that authentication is complete.
+The migration runner applies this schema at API startup. It does not implement login, password hashing, cookies, invitation delivery, or authorization yet. The API must not treat the presence of these tables as proof that authentication is complete.
 
 ## Security rules
 
