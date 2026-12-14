@@ -2,8 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type requestIdentity struct {
@@ -90,9 +93,13 @@ func (s *Server) requireOrganizationPermission(wanted permission, next http.Hand
 		var role string
 		err := s.db.QueryRow(ctx, `SELECT role FROM organization_memberships
 			WHERE organization_id=$1 AND user_id=$2`, organizationID, identity.User.ID).Scan(&role)
-		if err != nil {
-			// Deliberately conceal whether an organization exists.
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Deliberately conceal whether an organization exists for non-members.
 			writeError(w, http.StatusNotFound, "organization_not_found", "The organization was not found.")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "authorization_unavailable", "Organization access could not be verified.")
 			return
 		}
 		if !hasPermission(role, wanted) {
