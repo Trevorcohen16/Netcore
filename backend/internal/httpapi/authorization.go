@@ -32,6 +32,7 @@ const (
 	permissionIncidentsWrite     permission = "incidents:write"
 	permissionMembersManage      permission = "members:manage"
 	permissionOrganizationManage permission = "organization:manage"
+	permissionCollectorsManage permission = "collectors:manage"
 )
 
 // rolePermissions is the Community edition's explicit authorization policy.
@@ -40,11 +41,11 @@ var rolePermissions = map[string]map[permission]bool{
 	"owner": {
 		permissionOrganizationRead: true, permissionOperationsWrite: true,
 		permissionIncidentsWrite: true, permissionMembersManage: true,
-		permissionOrganizationManage: true,
+		permissionOrganizationManage: true, permissionCollectorsManage: true,
 	},
 	"admin": {
 		permissionOrganizationRead: true, permissionOperationsWrite: true,
-		permissionIncidentsWrite: true, permissionMembersManage: true,
+		permissionIncidentsWrite: true, permissionMembersManage: true, permissionCollectorsManage: true,
 	},
 	"operator": {
 		permissionOrganizationRead: true, permissionOperationsWrite: true,
