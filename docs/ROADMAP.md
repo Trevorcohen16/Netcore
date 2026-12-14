@@ -1,5 +1,7 @@
 # Roadmap
 
+> Edition policy: implement the broadly useful, self-hostable capabilities in **Netcore Community** (this public repository). Proprietary hosted operations and advanced commercial services belong in the separate private **Netcore Business** repository. See [EDITIONS.md](EDITIONS.md).
+
 Features are complete only when tests, documentation, and safe failure behavior are included.
 
 ## Milestone 0 — Foundation
