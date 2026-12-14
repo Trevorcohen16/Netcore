@@ -44,6 +44,7 @@ Device creation requires a site ID belonging to the same organization. The API u
 |---|---|---|
 | GET | `/api/v1/organizations/{organizationID}/collectors` | `collectors:manage` |
 | POST | `/api/v1/organizations/{organizationID}/collectors` | `collectors:manage` |
+| POST | `/api/v1/organizations/{organizationID}/collectors/{collectorID}/rotate` | `collectors:manage` |
 | POST | `/api/v1/organizations/{organizationID}/collectors/{collectorID}/revoke` | `collectors:manage` |
 
 `collectors:manage` is granted to owners and admins only. Collector machine endpoints use a separate credential identity and do not accept organization IDs from the machine client. See [Collector API](COLLECTOR_API.md).
