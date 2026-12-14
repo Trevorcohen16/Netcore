@@ -39,6 +39,33 @@ The first authentication migration adds server-side sessions with token hashes, 
 
 The migration runner applies this schema at API startup. It does not implement login, password hashing, cookies, invitation delivery, or authorization yet. The API must not treat the presence of these tables as proof that authentication is complete.
 
+## Authentication implementation: request lifecycle
+
+The public Community API now exposes these initial endpoints:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| POST | `/api/v1/auth/register` | Creates a user, a first organization, and an owner membership in one database transaction; then starts a session |
+| POST | `/api/v1/auth/login` | Verifies an Argon2id password hash and starts a session |
+| POST | `/api/v1/auth/logout` | Revokes the current session and expires its browser cookie |
+| GET | `/api/v1/auth/me` | Validates the session and returns the user plus organization memberships |
+
+### Password hashing
+
+A password should never be stored directly. Argon2id is a deliberately expensive password-hashing algorithm: each guess costs meaningful CPU and memory, making large-scale password guessing more expensive if a database is stolen. Netcore uses a random salt per password and stores the encoded algorithm parameters, salt, and derived hash. During login, it recalculates the hash and compares the result in constant time. This is different from ordinary SHA-256: SHA-256 is designed to be fast, while password hashing should be intentionally slow.
+
+### Browser sessions
+
+After a successful login, the server creates 32 random bytes for a bearer token. The browser receives the token in an HttpOnly, SameSite=Lax cookie; JavaScript cannot read an HttpOnly cookie. PostgreSQL stores only the SHA-256 digest of the token. On later requests, the API hashes the cookie value and looks up an unexpired, non-revoked session. Production cookies are marked Secure and are sent only over HTTPS. Development cookies remain usable over localhost HTTP.
+
+### Registration transaction
+
+Creating an account involves three related rows: the user, the organization, and the owner membership. These writes must succeed or fail together. A PostgreSQL transaction ensures we do not leave an account without its first organization or owner membership if one insert fails.
+
+### Important production hardening still required
+
+This is the first authentication slice, not a production-ready identity service. Before exposing it publicly, add login and registration rate limits, email verification and recovery flows, security event auditing, configurable session lifetime and cleanup, CSRF/origin protection for future cookie-authenticated write endpoints, and integration tests against PostgreSQL. Never trust proxy-supplied client IP headers unless the deployment explicitly configures trusted proxies.
+
 ## Security rules
 
 - Never store plaintext passwords or raw session/invitation tokens.
