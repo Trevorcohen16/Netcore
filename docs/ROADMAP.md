@@ -38,6 +38,7 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [x] Alert rules for unreachable devices, packet loss and latency with active-incident deduplication and recovery transitions
 - [x] Incident acknowledge, investigate, assign, annotate, resolve, and activity timeline
 - [ ] Maintenance windows
+- [~] Durable notification outbox schema and transactional enqueue for incident creation/recovery (delivery worker and channels pending)
 - [ ] Email and webhook notifications
 - [x] Incident timeline and audit history
 - [ ] Email, SMS, Telegram and webhook notification delivery
