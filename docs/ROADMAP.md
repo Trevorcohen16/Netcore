@@ -32,6 +32,7 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [x] Poll scheduling, timeouts, jitter, and concurrency limits
 - [x] Authenticated telemetry ingestion
 - [ ] Online / degraded / unreachable / unknown states
+- [x] Tenant-scoped device monitoring history API with availability, packet-loss, average latency, p95 latency, and bounded time-series buckets
 
 ## Milestone 3 — Incidents and notifications
 - [ ] Alert rules and deduplication
