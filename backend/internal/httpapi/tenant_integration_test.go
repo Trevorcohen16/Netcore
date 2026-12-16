@@ -275,6 +275,15 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT status FROM devices WHERE id=$1 AND organization_id=$2", monitoredDevice, orgA).Scan(&measuredStatus); err != nil || measuredStatus != "online" {
 		t.Fatalf("successful measurement should mark assigned device online: status=%q err=%v", measuredStatus, err)
 	}
+	// A collector execution error is not evidence that the target is offline.
+	errorBody := []byte(fmt.Sprintf("{\"measurements\":[{\"measurement_id\":\"33333333-3333-4333-8333-333333333333\",\"device_id\":%q,\"check_type\":\"icmp\",\"result\":\"error\",\"observed_at\":%q,\"packets_sent\":3,\"packets_received\":0,\"config_version\":1}]}", monitoredDevice, observedAt))
+	errorRec := sendMeasurements(errorBody, "collector-execution-error")
+	if errorRec.Code != http.StatusOK {
+		t.Fatalf("collector execution error should be stored without failing the target: got %d, body=%s", errorRec.Code, errorRec.Body.String())
+	}
+	if err := pool.QueryRow(ctx, "SELECT status FROM devices WHERE id=$1 AND organization_id=$2", monitoredDevice, orgA).Scan(&measuredStatus); err != nil || measuredStatus != "online" {
+		t.Fatalf("collector execution error must preserve last known device status: status=%q err=%v", measuredStatus, err)
+	}
 	duplicateRec := sendMeasurements(measurementBody, "measurement-duplicate")
 	if duplicateRec.Code != http.StatusOK || !strings.Contains(duplicateRec.Body.String(), "\"duplicates\":1") {
 		t.Fatalf("duplicate measurement should be idempotently acknowledged: got %d, body=%s", duplicateRec.Code, duplicateRec.Body.String())
