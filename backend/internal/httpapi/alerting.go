@@ -156,7 +156,7 @@ func (s *Server) updateIncidentStatus(w http.ResponseWriter,r *http.Request) {
 	if errors.Is(err,pgx.ErrNoRows) { writeError(w,404,"incident_not_found","An active incident was not found."); return }
 	if err!=nil { writeError(w,500,"incident_update_failed","Incident could not be updated."); return }
 	_,err=tx.Exec(ctx,`INSERT INTO incident_events (organization_id,incident_id,actor_user_id,event_type,message)
-		VALUES ($1,$2,$3,$4,$5)`,scope.ID,id,mustIdentityID(r),map[string]string{"acknowledge":"acknowledged","investigate":"acknowledged","resolve":"resolved"}[action],map[string]string{"acknowledge":"Incident acknowledged","investigate":"Investigation started","resolve":"Incident manually resolved"}[action])
+		VALUES ($1,$2,$3,$4,$5)`,scope.ID,id,mustIdentityID(r),map[string]string{"acknowledge":"acknowledged","investigate":"investigating","resolve":"resolved"}[action],map[string]string{"acknowledge":"Incident acknowledged","investigate":"Investigation started","resolve":"Incident manually resolved"}[action])
 	if err!=nil { writeError(w,500,"incident_event_failed","Incident activity could not be recorded."); return }
 	if err=tx.Commit(ctx); err!=nil { writeError(w,500,"incident_update_failed","Incident could not be updated."); return }
 	writeJSON(w,200,item)
