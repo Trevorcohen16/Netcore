@@ -35,11 +35,12 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [x] Tenant-scoped device monitoring history API with availability, packet-loss, average latency, p95 latency, and bounded time-series buckets
 
 ## Milestone 3 — Incidents and notifications
-- [ ] Alert rules and deduplication
-- [ ] Incident acknowledge, assign, annotate, resolve
+- [x] Alert rules for unreachable devices, packet loss and latency with active-incident deduplication and recovery transitions
+- [x] Incident acknowledge, investigate, assign, annotate, resolve, and activity timeline
 - [ ] Maintenance windows
 - [ ] Email and webhook notifications
-- [ ] Incident timeline and audit history
+- [x] Incident timeline and audit history
+- [ ] Email, SMS, Telegram and webhook notification delivery
 
 ## Milestone 4 — ISP/WISP visibility
 - [ ] SNMPv3 polling and traps
