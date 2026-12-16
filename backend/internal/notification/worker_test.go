@@ -32,6 +32,11 @@ func TestProcessStopsPermanentFailure(t *testing.T){
 	w:=testWorker(s,d); w.process(context.Background(),Event{ID:"event-3",Attempts:1})
 	if len(s.retries)!=1 || !s.terminal[0]{t.Fatalf("permanent error should be terminal: retries=%v terminal=%v",s.retries,s.terminal)}
 }
+func TestProcessStopsPointerPermanentFailure(t *testing.T){
+	s:=&fakeStore{}; d:=&fakeDispatcher{err:&PermanentError{Err:errors.New("invalid recipient")}}
+	w:=testWorker(s,d); w.process(context.Background(),Event{ID:"event-pointer-permanent",Attempts:1})
+	if len(s.retries)!=1 || !s.terminal[0] { t.Fatalf("pointer permanent error should be terminal: retries=%v terminal=%v",s.retries,s.terminal) }
+}
 func TestProcessStopsAtAttemptLimit(t *testing.T){
 	s:=&fakeStore{}; d:=&fakeDispatcher{err:errors.New("temporary")}
 	w:=testWorker(s,d); w.maxAttempts=2
