@@ -340,6 +340,10 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	var incidentPayload struct { Incidents []struct { ID string `json:"id"` } `json:"incidents"` }
 	if err:=json.Unmarshal(openIncidents.Body.Bytes(),&incidentPayload); err!=nil || len(incidentPayload.Incidents)!=1 { t.Fatalf("expected one deduplicated active incident: %+v err=%v",incidentPayload,err) }
 	incidentID:=incidentPayload.Incidents[0].ID
+	var createdOutboxCount int
+	if err:=pool.QueryRow(ctx,`SELECT count(*) FROM notification_outbox WHERE organization_id=$1 AND aggregate_id=$2 AND event_type='incident.created'`,orgA,incidentID).Scan(&createdOutboxCount); err!=nil || createdOutboxCount!=1 {
+		t.Fatalf("incident creation and outbox event must commit together: count=%d err=%v",createdOutboxCount,err)
+	}
 	ackRec:=request(http.MethodPost,fmt.Sprintf("/api/v1/organizations/%s/incidents/%s/acknowledge",orgA,incidentID),"")
 	if ackRec.Code!=http.StatusOK { t.Fatalf("incident should be acknowledged: got %d, body=%s",ackRec.Code,ackRec.Body.String()) }
 	investigateRec:=request(http.MethodPost,fmt.Sprintf("/api/v1/organizations/%s/incidents/%s/investigate",orgA,incidentID),"")
@@ -354,6 +358,10 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	recoveryBody:=[]byte(fmt.Sprintf(`{"measurements":[{"measurement_id":"55555555-5555-4555-8555-555555555555","device_id":%q,"check_type":"icmp","result":"success","observed_at":%q,"latency_ms":10,"packets_sent":3,"packets_received":3,"config_version":1}]}`,monitoredDevice,recoveryAt))
 	recoveryRec:=sendMeasurements(recoveryBody,"alert-recovery")
 	if recoveryRec.Code!=http.StatusOK { t.Fatalf("recovery measurement should be accepted: got %d, body=%s",recoveryRec.Code,recoveryRec.Body.String()) }
+	var lifecycleOutboxCount int
+	if err:=pool.QueryRow(ctx,`SELECT count(*) FROM notification_outbox WHERE organization_id=$1 AND aggregate_id=$2`,orgA,incidentID).Scan(&lifecycleOutboxCount); err!=nil || lifecycleOutboxCount!=2 {
+		t.Fatalf("incident recovery should enqueue exactly one additional lifecycle event: count=%d err=%v",lifecycleOutboxCount,err)
+	}
 	resolvedIncidents:=request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/incidents?status=resolved",orgA),"")
 	if resolvedIncidents.Code!=http.StatusOK || !strings.Contains(resolvedIncidents.Body.String(),incidentID) { t.Fatalf("healthy observation should resolve the incident: got %d, body=%s",resolvedIncidents.Code,resolvedIncidents.Body.String()) }
 	timelineRec:=request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/incidents/%s/timeline",orgA,incidentID),"")
