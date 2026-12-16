@@ -43,6 +43,7 @@ export const endpoints = {
   updateAlertRule: (org: string, rule: AlertRule, enabled: boolean) => api<AlertRule>(`/api/v1/organizations/${org}/alert-rules/${rule.id}`, { method: "PATCH", body: JSON.stringify({ name: rule.name, metric: rule.metric, threshold: rule.threshold ?? null, severity: rule.severity, enabled }) }),
   incidents: (org: string, status = "") => api<{ incidents: Incident[]; count: number }>(`/api/v1/organizations/${org}/incidents${status ? `?status=${status}` : ""}`),
   incidentAction: (org: string, id: string, action: "acknowledge" | "investigate" | "resolve") => api<Incident>(`/api/v1/organizations/${org}/incidents/${id}/${action}`, { method: "POST" }),
+  assignIncident: (org: string, id: string, userID: string) => api<{ status: string }>(`/api/v1/organizations/${org}/incidents/${id}/assign`, { method: "POST", body: JSON.stringify({ user_id: userID }) }),
   commentIncident: (org: string, id: string, message: string) => api<{ status: string }>(`/api/v1/organizations/${org}/incidents/${id}/comments`, { method: "POST", body: JSON.stringify({ message }) }),
   incidentTimeline: (org: string, id: string) => api<{ events: IncidentEvent[]; count: number }>(`/api/v1/organizations/${org}/incidents/${id}/timeline`),
   health: (org: string, device: string) => api<Health>(`/api/v1/organizations/${org}/devices/${device}/health`),
