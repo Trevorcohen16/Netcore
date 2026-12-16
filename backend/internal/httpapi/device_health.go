@@ -1,10 +1,10 @@
 package httpapi
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 	"time"
-
-	"errors"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -97,10 +97,10 @@ func (s *Server) getDeviceHealth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var lastResult string
-	var lastObservedAt *time.Time
+	var lastObservedAt sql.NullTime
 	var consecutiveTimeouts int64
 	var packetsSent, packetsReceived int64
-	var averageLatency *float64
+	var averageLatency sql.NullFloat64
 	err = s.db.QueryRow(ctx, `
 		SELECT
 			COALESCE((SELECT result FROM collector_measurements
@@ -109,11 +109,18 @@ func (s *Server) getDeviceHealth(w http.ResponseWriter, r *http.Request) {
 			(SELECT observed_at FROM collector_measurements
 				WHERE organization_id=$1 AND device_id=$2 AND result IN ('success','timeout')
 				ORDER BY observed_at DESC LIMIT 1),
-			(SELECT count(*) FROM (
-				SELECT result FROM collector_measurements
-				WHERE organization_id=$1 AND device_id=$2 AND result IN ('success','timeout')
-				ORDER BY observed_at DESC LIMIT 3
-			) recent WHERE result='timeout'),
+			(WITH latest_checks AS (
+				SELECT result, row_number() OVER (ORDER BY observed_at DESC) AS position
+				FROM (
+					SELECT result, observed_at FROM collector_measurements
+					WHERE organization_id=$1 AND device_id=$2 AND result IN ('success','timeout')
+					ORDER BY observed_at DESC LIMIT 3
+				) recent
+			)
+			SELECT count(*) FROM latest_checks
+			WHERE result='timeout' AND position < COALESCE(
+				(SELECT min(position) FROM latest_checks WHERE result='success'), 4
+			)),
 			COALESCE(sum(packets_sent),0),
 			COALESCE(sum(packets_received),0),
 			avg(latency_ms) FILTER (WHERE result='success' AND latency_ms IS NOT NULL)
@@ -131,6 +138,16 @@ func (s *Server) getDeviceHealth(w http.ResponseWriter, r *http.Request) {
 	if packetsSent > 0 {
 		packetLoss = float64(packetsSent-packetsReceived) / float64(packetsSent) * 100
 	}
-	health := classifyDeviceHealth(lastResult, lastObservedAt, consecutiveTimeouts, packetLoss, averageLatency, time.Now().UTC())
+	var observedAt *time.Time
+	if lastObservedAt.Valid {
+		value := lastObservedAt.Time
+		observedAt = &value
+	}
+	var averageLatencyValue *float64
+	if averageLatency.Valid {
+		value := averageLatency.Float64
+		averageLatencyValue = &value
+	}
+	health := classifyDeviceHealth(lastResult, observedAt, consecutiveTimeouts, packetLoss, averageLatencyValue, time.Now().UTC())
 	writeJSON(w, http.StatusOK, health)
 }
