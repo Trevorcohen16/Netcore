@@ -172,7 +172,7 @@ func (s pgStore) Claim(ctx context.Context, owner string, limit int, lease time.
 		WHERE (status='pending' AND available_at<=now())
 		   OR (status='processing' AND lease_expires_at<=now())
 		ORDER BY available_at,created_at
-		FOR UPDATE SKIP LOCKED LIMIT $1
+		LIMIT $1 FOR UPDATE SKIP LOCKED
 	)
 	UPDATE notification_outbox o
 	SET status='processing', lease_owner=$2, lease_expires_at=now()+$3 * interval '1 millisecond',
