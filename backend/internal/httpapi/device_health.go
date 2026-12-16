@@ -3,6 +3,9 @@ package httpapi
 import (
 	"net/http"
 	"time"
+
+	"errors"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -78,19 +81,14 @@ func (s *Server) getDeviceHealth(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := requestContext(r)
 	defer cancel()
 
-	var exists, monitoringEnabled bool
+	var monitoringEnabled bool
 	err := s.db.QueryRow(ctx, `SELECT monitoring_enabled FROM devices WHERE organization_id=$1 AND id=$2`, scope.ID, deviceID).Scan(&monitoringEnabled)
 	if err != nil {
-		if err.Error() == "no rows in result set" {
+		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "device_not_found", "The device was not found.")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "device_health_failed", "Device health could not be loaded.")
-		return
-	}
-	exists = true
-	if !exists {
-		writeError(w, http.StatusNotFound, "device_not_found", "The device was not found.")
 		return
 	}
 	if !monitoringEnabled {
