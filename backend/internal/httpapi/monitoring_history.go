@@ -47,6 +47,16 @@ func (s *Server) getDeviceMonitoringHistory(w http.ResponseWriter, r *http.Reque
 	ctx, cancel := requestContext(r)
 	defer cancel()
 
+	var deviceExists bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM devices WHERE organization_id=$1 AND id=$2)`, scope.ID, deviceID).Scan(&deviceExists); err != nil {
+		writeError(w, http.StatusInternalServerError, "history_load_failed", "Monitoring history could not be loaded.")
+		return
+	}
+	if !deviceExists {
+		writeError(w, http.StatusNotFound, "device_not_found", "The device was not found.")
+		return
+	}
+
 	var total, successful, timedOut, packetsSent, packetsReceived int64
 	var averageLatency, p95Latency *float64
 	err := s.db.QueryRow(ctx, `
@@ -128,7 +138,7 @@ func (s *Server) getDeviceMonitoringHistory(w http.ResponseWriter, r *http.Reque
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"range": r.URL.Query().Get("range"),
+		"range": func() string { if r.URL.Query().Get("range") == "" { return "24h" }; return r.URL.Query().Get("range") }(),
 		"summary": map[string]any{
 			"checks": total, "successful": successful, "timed_out": timedOut,
 			"availability_percent": availability, "packet_loss_percent": packetLoss,
