@@ -175,11 +175,11 @@ func (s pgStore) Claim(ctx context.Context, owner string, limit int, lease time.
 		FOR UPDATE SKIP LOCKED LIMIT $1
 	)
 	UPDATE notification_outbox o
-	SET status='processing', lease_owner=$2, lease_expires_at=now()+$3::interval,
+	SET status='processing', lease_owner=$2, lease_expires_at=now()+$3 * interval '1 millisecond',
 	    attempts=o.attempts+1, last_error=NULL
 	FROM due WHERE o.id=due.id
 	RETURNING o.id::text,o.organization_id::text,o.event_type,o.aggregate_id::text,o.payload,o.attempts`,
-		limit, owner, lease.String())
+		limit, owner, lease.Milliseconds())
 	if err != nil { return nil, err }
 	defer rows.Close()
 	items:=make([]Event,0)
@@ -189,6 +189,7 @@ func (s pgStore) Claim(ctx context.Context, owner string, limit int, lease time.
 		items=append(items,item)
 	}
 	if err:=rows.Err(); err!=nil { return nil,err }
+	rows.Close()
 	if err:=tx.Commit(ctx); err!=nil { return nil,err }
 	return items,nil
 }
