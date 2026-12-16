@@ -251,9 +251,16 @@ func (s *Server) ingestCollectorMeasurements(w http.ResponseWriter, r *http.Requ
 		if insertErr!=nil { writeError(w,500,"measurement_store_failed","Measurements could not be stored."); return }
 		if tag.RowsAffected()==0 { duplicates++; continue }
 		accepted++
-		status:="offline"
-		if m.Result=="success" { status="online" }
-		if _,err=tx.Exec(ctx,`UPDATE devices SET status=$1,last_seen_at=CASE WHEN $1='online' THEN $2 ELSE last_seen_at END,updated_at=now() WHERE id=$3 AND organization_id=$4`,status,m.ObservedAt,m.DeviceID,identity.OrganizationID); err!=nil {
+		// Collector-side execution errors do not prove that the target is offline.
+		// Only a successful echo or a completed timeout changes device availability.
+		if m.Result == "error" {
+			continue
+		}
+		status := "offline"
+		if m.Result == "success" {
+			status = "online"
+		}
+		if _, err = tx.Exec(ctx, `UPDATE devices SET status=$1,last_seen_at=CASE WHEN $1='online' THEN $2 ELSE last_seen_at END,updated_at=now() WHERE id=$3 AND organization_id=$4`, status, m.ObservedAt, m.DeviceID, identity.OrganizationID); err != nil {
 			writeError(w,500,"device_status_update_failed","Device status could not be updated."); return
 		}
 	}
