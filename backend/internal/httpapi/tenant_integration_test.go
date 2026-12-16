@@ -330,7 +330,7 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 		`{"name":"Router unreachable","metric":"device_unreachable","severity":"critical"}`)
 	if alertRuleRec.Code != http.StatusCreated { t.Fatalf("owner should create alert rule: got %d, body=%s", alertRuleRec.Code, alertRuleRec.Body.String()) }
 	for i, id := range []string{"44444444-4444-4444-8444-444444444441","44444444-4444-4444-8444-444444444442","44444444-4444-4444-8444-444444444443"} {
-		at := time.Now().UTC().Add(time.Duration(i-2)*time.Second).Format(time.RFC3339Nano)
+		at := time.Now().UTC().Add(time.Duration(i+1)*time.Second).Format(time.RFC3339Nano)
 		body := []byte(fmt.Sprintf(`{"measurements":[{"measurement_id":%q,"device_id":%q,"check_type":"icmp","result":"timeout","observed_at":%q,"packets_sent":3,"packets_received":0,"config_version":1}]}`,id,monitoredDevice,at))
 		rec := sendMeasurements(body,fmt.Sprintf("alert-timeout-%d",i))
 		if rec.Code != http.StatusOK { t.Fatalf("timeout observation should be accepted: got %d, body=%s",rec.Code,rec.Body.String()) }
@@ -350,7 +350,7 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if commentRec.Code!=http.StatusCreated { t.Fatalf("incident comment should be recorded: got %d, body=%s",commentRec.Code,commentRec.Body.String()) }
 	crossTenantIncidents:=request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/incidents",orgB),"")
 	if crossTenantIncidents.Code!=http.StatusNotFound { t.Fatalf("cross-tenant incident listing must be concealed: got %d",crossTenantIncidents.Code) }
-	recoveryAt:=time.Now().UTC().Add(time.Second).Format(time.RFC3339Nano)
+	recoveryAt:=time.Now().UTC().Add(4*time.Second).Format(time.RFC3339Nano)
 	recoveryBody:=[]byte(fmt.Sprintf(`{"measurements":[{"measurement_id":"55555555-5555-4555-8555-555555555555","device_id":%q,"check_type":"icmp","result":"success","observed_at":%q,"latency_ms":10,"packets_sent":3,"packets_received":3,"config_version":1}]}`,monitoredDevice,recoveryAt))
 	recoveryRec:=sendMeasurements(recoveryBody,"alert-recovery")
 	if recoveryRec.Code!=http.StatusOK { t.Fatalf("recovery measurement should be accepted: got %d, body=%s",recoveryRec.Code,recoveryRec.Body.String()) }
