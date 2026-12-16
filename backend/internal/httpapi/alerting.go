@@ -1,12 +1,15 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type alertRule struct {
@@ -210,3 +213,69 @@ func (s *Server) incidentTimeline(w http.ResponseWriter,r *http.Request) {
 	if rows.Err()!=nil { writeError(w,500,"incident_timeline_failed","Incident timeline could not be loaded."); return }
 	writeJSON(w,200,map[string]any{"events":items,"count":len(items)})
 }
+
+
+// evaluateDeviceAlertRules runs in the same transaction as measurement ingestion.
+// It creates one active incident per rule/device pair and resolves it on recovery.
+func evaluateDeviceAlertRules(ctx context.Context, tx pgx.Tx, organizationID, deviceID string) error {
+	var deviceName, siteID string
+	if err := tx.QueryRow(ctx, `SELECT name,site_id::text FROM devices WHERE organization_id=$1 AND id=$2`, organizationID, deviceID).Scan(&deviceName,&siteID); err != nil { return err }
+	rows,err:=tx.Query(ctx,`SELECT id::text,name,metric,threshold,severity FROM alert_rules WHERE organization_id=$1 AND enabled=true ORDER BY created_at`,organizationID)
+	if err!=nil{return err}
+	type rule struct { ID,Name,Metric,Severity string; Threshold *float64 }
+	rules:=make([]rule,0)
+	for rows.Next(){var x rule;if err:=rows.Scan(&x.ID,&x.Name,&x.Metric,&x.Threshold,&x.Severity);err!=nil{rows.Close();return err};rules=append(rules,x)}
+	if err:=rows.Err();err!=nil{rows.Close();return err};rows.Close()
+	for _,item:=range rules {
+		var breached bool
+		switch item.Metric {
+		case "device_unreachable":
+			var recent int
+			var timeouts int
+			err=tx.QueryRow(ctx,`SELECT count(*),count(*) FILTER (WHERE result='timeout') FROM (
+				SELECT result FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
+				AND result IN ('success','timeout') ORDER BY observed_at DESC LIMIT 3
+			) checks`,organizationID,deviceID).Scan(&recent,&timeouts)
+			breached=err==nil && recent==3 && timeouts==3
+		case "packet_loss":
+			var sent,received int64
+			err=tx.QueryRow(ctx,`SELECT COALESCE(sum(packets_sent),0),COALESCE(sum(packets_received),0)
+				FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
+				AND result IN ('success','timeout') AND observed_at>=now()-interval '5 minutes'`,organizationID,deviceID).Scan(&sent,&received)
+			breached=err==nil && sent>0 && float64(sent-received)/float64(sent)*100>=*item.Threshold
+		case "latency":
+			var avg *float64
+			err=tx.QueryRow(ctx,`SELECT avg(latency_ms) FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
+				AND result='success' AND observed_at>=now()-interval '5 minutes'`,organizationID,deviceID).Scan(&avg)
+			breached=err==nil && avg!=nil && *avg>=*item.Threshold
+		}
+		if err!=nil{return err}
+		key:=fmt.Sprintf("alert:%s:device:%s",item.ID,deviceID)
+		if breached {
+			var incidentID string
+			err=tx.QueryRow(ctx,`INSERT INTO incidents (organization_id,site_id,device_id,title,description,severity,deduplication_key)
+				VALUES ($1,$2,$3,$4,$5,$6,$7)
+				ON CONFLICT (organization_id,deduplication_key) WHERE status<>'resolved' DO NOTHING
+				RETURNING id::text`,organizationID,siteID,deviceID,fmt.Sprintf("%s: %s",item.Name,deviceName),
+				fmt.Sprintf("Alert rule '%s' is currently breached (%s).",item.Name,item.Metric),item.Severity,key).Scan(&incidentID)
+			if err==nil {
+				_,err=tx.Exec(ctx,`INSERT INTO incident_events (organization_id,incident_id,event_type,message)
+					VALUES ($1,$2,'created',$3)`,organizationID,incidentID,"Incident opened by alert rule "+item.Name)
+				if err!=nil{return err}
+			} else if !errors.Is(err,pgx.ErrNoRows){return err}
+		} else {
+			var incidentID string
+			err=tx.QueryRow(ctx,`UPDATE incidents SET status='resolved',resolved_at=now()
+				WHERE organization_id=$1 AND deduplication_key=$2 AND status<>'resolved'
+				RETURNING id::text`,organizationID,key).Scan(&incidentID)
+			if err==nil {
+				_,err=tx.Exec(ctx,`INSERT INTO incident_events (organization_id,incident_id,event_type,message)
+					VALUES ($1,$2,'recovered',$3)`,organizationID,incidentID,"Monitoring recovered; alert rule is no longer breached.")
+				if err!=nil{return err}
+			} else if !errors.Is(err,pgx.ErrNoRows){return err}
+		}
+	}
+	return nil
+}
+
+var _ *pgxpool.Pool
