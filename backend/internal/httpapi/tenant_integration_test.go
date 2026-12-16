@@ -109,6 +109,33 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if ownDevice.Code != http.StatusOK {
 		t.Fatalf("member should read own organization's device: got %d, body=%s", ownDevice.Code, ownDevice.Body.String())
 	}
+
+	ownHistory := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/devices/%s/history?range=24h", orgA, deviceA), "")
+	if ownHistory.Code != http.StatusOK {
+		t.Fatalf("member should read own device monitoring history: got %d, body=%s", ownHistory.Code, ownHistory.Body.String())
+	}
+	var historyPayload struct {
+		Range string `json:"range"`
+		Summary struct {
+			Checks int64 `json:"checks"`
+			Availability float64 `json:"availability_percent"`
+		} `json:"summary"`
+		Series []any `json:"series"`
+	}
+	if err := json.Unmarshal(ownHistory.Body.Bytes(), &historyPayload); err != nil {
+		t.Fatalf("decode monitoring history: %v", err)
+	}
+	if historyPayload.Range != "24h" || historyPayload.Summary.Checks != 0 || historyPayload.Summary.Availability != 0 {
+		t.Fatalf("empty history should return a valid zero summary: %+v", historyPayload)
+	}
+	crossTenantHistory := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/devices/%s/history?range=24h", orgA, deviceB), "")
+	if crossTenantHistory.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant device history must be concealed as 404: got %d, body=%s", crossTenantHistory.Code, crossTenantHistory.Body.String())
+	}
+	invalidHistoryRange := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/devices/%s/history?range=1year", orgA, deviceA), "")
+	if invalidHistoryRange.Code != http.StatusBadRequest {
+		t.Fatalf("unsupported monitoring history range must be rejected: got %d, body=%s", invalidHistoryRange.Code, invalidHistoryRange.Body.String())
+	}
 	createdDevice := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/devices", orgA), fmt.Sprintf("{\"site_id\":\"%s\",\"name\":\"Access Switch\",\"management_address\":\"192.0.2.20\",\"device_type\":\"switch\"}", siteA))
 	if createdDevice.Code != http.StatusCreated {
 		t.Fatalf("member should create a device at own site: got %d, body=%s", createdDevice.Code, createdDevice.Body.String())
