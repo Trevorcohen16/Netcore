@@ -136,6 +136,14 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if invalidHistoryRange.Code != http.StatusBadRequest {
 		t.Fatalf("unsupported monitoring history range must be rejected: got %d, body=%s", invalidHistoryRange.Code, invalidHistoryRange.Body.String())
 	}
+	ownHealth := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/devices/%s/health", orgA, deviceA), "")
+	if ownHealth.Code != http.StatusOK {
+		t.Fatalf("member should read own device health: got %d, body=%s", ownHealth.Code, ownHealth.Body.String())
+	}
+	crossTenantHealth := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/devices/%s/health", orgA, deviceB), "")
+	if crossTenantHealth.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant device health must be concealed as 404: got %d, body=%s", crossTenantHealth.Code, crossTenantHealth.Body.String())
+	}
 	createdDevice := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/devices", orgA), fmt.Sprintf("{\"site_id\":\"%s\",\"name\":\"Access Switch\",\"management_address\":\"192.0.2.20\",\"device_type\":\"switch\"}", siteA))
 	if createdDevice.Code != http.StatusCreated {
 		t.Fatalf("member should create a device at own site: got %d, body=%s", createdDevice.Code, createdDevice.Body.String())
