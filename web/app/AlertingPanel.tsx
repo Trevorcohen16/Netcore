@@ -53,6 +53,12 @@ export default function AlertingPanel({ organizationID, role, userID }: Props) {
     catch(e){setError(e instanceof Error?e.message:"Incident action failed.");}
     finally{setBusy(false);}
   }
+  async function assignToMe(incident:Incident){
+    setBusy(true);setError("");
+    try{await endpoints.assignIncident(organizationID,incident.id,userID);await load();}
+    catch(e){setError(e instanceof Error?e.message:"Incident could not be assigned to you.");}
+    finally{setBusy(false);}
+  }
   async function toggleTimeline(incident:Incident){
     if(expanded===incident.id){setExpanded("");return;}
     setExpanded(incident.id);
