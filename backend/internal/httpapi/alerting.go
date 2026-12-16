@@ -176,7 +176,7 @@ func (s *Server) assignIncident(w http.ResponseWriter,r *http.Request) {
 	if err!=nil { writeError(w,500,"incident_assign_failed","Incident could not be assigned."); return }
 	if tag.RowsAffected()!=1 { writeError(w,404,"incident_not_found","An active incident was not found."); return }
 	_,err=tx.Exec(ctx,`INSERT INTO incident_events (organization_id,incident_id,actor_user_id,event_type,message,metadata)
-		VALUES ($1,$2,$3,'assigned','Incident assigned',jsonb_build_object('user_id',$4))`,scope.ID,id,mustIdentityID(r),input.UserID)
+		VALUES ($1,$2,$3,'assigned','Incident assigned',jsonb_build_object('user_id',$4::text))`,scope.ID,id,mustIdentityID(r),input.UserID)
 	if err!=nil { writeError(w,500,"incident_event_failed","Incident activity could not be recorded."); return }
 	if err=tx.Commit(ctx); err!=nil { writeError(w,500,"incident_assign_failed","Incident could not be assigned."); return }
 	writeJSON(w,200,map[string]string{"status":"assigned","incident_id":id,"user_id":input.UserID})
