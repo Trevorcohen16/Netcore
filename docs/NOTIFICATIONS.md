@@ -64,3 +64,19 @@ Test transaction rollback, concurrent claiming, lease expiry, idempotency, retry
 ## Worker implementation status
 
 The Go worker package at `backend/internal/notification` implements bounded batch claiming with `FOR UPDATE SKIP LOCKED`, expiring leases, dispatch outside database transactions, bounded concurrency, per-delivery timeouts, graceful cancellation, retry backoff with jitter, terminal failure handling, and sanitized persisted error codes. It deliberately requires a `Dispatcher`; no provider is configured by this package, so events must not be marked delivered until a real delivery adapter succeeds. Unit tests use a fake store and dispatcher. PostgreSQL concurrency and lease-expiry integration tests remain required before production use.
+
+## Implemented in-app delivery
+
+- `backend/cmd/netcore-notifications` runs the standalone notification worker. It reads `DATABASE_URL`, applies migrations, and shuts down on SIGINT/SIGTERM.
+- The worker claims outbox rows in bounded batches with `FOR UPDATE SKIP LOCKED`, commits leases before dispatch, and recovers expired processing leases.
+- `InboxDispatcher` fans incident events out to the organization's current members. A unique `(organization_id, outbox_id, user_id)` constraint makes retries idempotent.
+- `notification_inbox` stores each user's notification with read state. The API exposes list, unread filtering/count, mark-one-read, and mark-all-read routes under the organization scope.
+- Every inbox query is scoped by organization and authenticated user. Members cannot read or update another member's inbox.
+
+Run the worker from the backend module with `go run ./cmd/netcore-notifications`. The API and worker can both apply migrations safely through the migration runner's database lock. The current dispatcher is in-app only; email and webhook providers are not yet connected.
+
+## Current limitations
+
+- Worker and dispatcher unit coverage exists, but PostgreSQL concurrency, expired-lease recovery, and end-to-end inbox integration tests still need to be added.
+- The worker is a separate process and must be deployed as a background service alongside the API. The API does not start a hidden worker goroutine.
+- Notification preferences, email delivery, signed webhooks, delivery attempt history, and operational metrics remain future work.
