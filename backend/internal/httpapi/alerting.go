@@ -269,10 +269,10 @@ func evaluateDeviceAlertRules(ctx context.Context, tx pgx.Tx, organizationID, de
 					VALUES ($1,$2,'created',$3)`,organizationID,incidentID,"Incident opened by alert rule "+item.Name)
 				if err!=nil{return err}
 				if _,err=tx.Exec(ctx,`INSERT INTO notification_outbox (organization_id,event_type,aggregate_id,payload,deduplication_key)
-					SELECT $1,'incident.created',$2,
-						jsonb_build_object('incident_id',$2::text,'title',i.title,'severity',i.severity,'status',i.status,'site_id',i.site_id::text,'device_id',i.device_id::text),
-						'incident.created:'||$2::text
-					FROM incidents i WHERE i.organization_id=$1 AND i.id=$2
+					SELECT $1,'incident.created',$2::uuid,
+						jsonb_build_object('incident_id',$2::uuid::text,'title',i.title,'severity',i.severity,'status',i.status,'site_id',i.site_id::text,'device_id',i.device_id::text),
+						'incident.created:'||$2::uuid::text
+					FROM incidents i WHERE i.organization_id=$1 AND i.id=$2::uuid
 					ON CONFLICT (organization_id,deduplication_key) DO NOTHING`,organizationID,incidentID);err!=nil{return err}
 			} else if !errors.Is(err,pgx.ErrNoRows){return err}
 		} else {
@@ -285,10 +285,10 @@ func evaluateDeviceAlertRules(ctx context.Context, tx pgx.Tx, organizationID, de
 					VALUES ($1,$2,'recovered',$3)`,organizationID,incidentID,"Monitoring recovered; alert rule is no longer breached.")
 				if err!=nil{return err}
 				if _,err=tx.Exec(ctx,`INSERT INTO notification_outbox (organization_id,event_type,aggregate_id,payload,deduplication_key)
-					SELECT $1,'incident.recovered',$2,
-						jsonb_build_object('incident_id',$2::text,'title',i.title,'severity',i.severity,'status',i.status,'site_id',i.site_id::text,'device_id',i.device_id::text),
-						'incident.recovered:'||$2::text
-					FROM incidents i WHERE i.organization_id=$1 AND i.id=$2
+					SELECT $1,'incident.recovered',$2::uuid,
+						jsonb_build_object('incident_id',$2::uuid::text,'title',i.title,'severity',i.severity,'status',i.status,'site_id',i.site_id::text,'device_id',i.device_id::text),
+						'incident.recovered:'||$2::uuid::text
+					FROM incidents i WHERE i.organization_id=$1 AND i.id=$2::uuid
 					ON CONFLICT (organization_id,deduplication_key) DO NOTHING`,organizationID,incidentID);err!=nil{return err}
 			} else if !errors.Is(err,pgx.ErrNoRows){return err}
 		}
