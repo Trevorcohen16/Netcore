@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Trevorcohen16/Netcore/backend/migrations"
+	"github.com/Trevorcohen16/Netcore/backend/internal/notification"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -361,6 +362,45 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	var lifecycleOutboxCount int
 	if err:=pool.QueryRow(ctx,`SELECT count(*) FROM notification_outbox WHERE organization_id=$1 AND aggregate_id=$2`,orgA,incidentID).Scan(&lifecycleOutboxCount); err!=nil || lifecycleOutboxCount!=2 {
 		t.Fatalf("incident recovery should enqueue exactly one additional lifecycle event: count=%d err=%v",lifecycleOutboxCount,err)
+	}
+	// Fan out both lifecycle events to the member inbox. Replaying delivery must be idempotent.
+	dispatcher, err := notification.NewInboxDispatcher(pool)
+	if err != nil { t.Fatalf("create inbox dispatcher: %v", err) }
+	outboxRows, err := pool.Query(ctx, `SELECT id::text,organization_id::text,event_type,aggregate_id::text,payload FROM notification_outbox WHERE organization_id=$1 AND aggregate_id=$2 ORDER BY event_type`, orgA, incidentID)
+	if err != nil { t.Fatalf("load notification outbox: %v", err) }
+	type outboxItem struct { id, org, eventType, aggregate string; payload []byte }
+	var outboxItems []outboxItem
+	for outboxRows.Next() {
+		var item outboxItem
+		if err := outboxRows.Scan(&item.id,&item.org,&item.eventType,&item.aggregate,&item.payload); err != nil { outboxRows.Close(); t.Fatalf("scan notification outbox: %v",err) }
+		outboxItems = append(outboxItems,item)
+	}
+	outboxRows.Close()
+	if len(outboxItems)!=2 { t.Fatalf("expected two incident lifecycle outbox events, got %d",len(outboxItems)) }
+	for _, item := range outboxItems {
+		event := notification.Event{ID:item.id,OrganizationID:item.org,Type:item.eventType,AggregateID:item.aggregate,Payload:item.payload}
+		if err := dispatcher.Dispatch(ctx,event); err != nil { t.Fatalf("dispatch in-app notification: %v",err) }
+		if err := dispatcher.Dispatch(ctx,event); err != nil { t.Fatalf("repeat in-app notification dispatch: %v",err) }
+	}
+	var inboxCount int
+	if err := pool.QueryRow(ctx,`SELECT count(*) FROM notification_inbox WHERE organization_id=$1 AND user_id=$2`,orgA,userID).Scan(&inboxCount); err != nil || inboxCount!=2 {
+		t.Fatalf("inbox fan-out must create exactly two idempotent items for the member: count=%d err=%v",inboxCount,err)
+	}
+	inboxRec := request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/notifications",orgA),"")
+	if inboxRec.Code!=http.StatusOK || !strings.Contains(inboxRec.Body.String(),"\"unread_count\":2") {
+		t.Fatalf("member should read own notification inbox: got %d, body=%s",inboxRec.Code,inboxRec.Body.String())
+	}
+	crossTenantInbox := request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/notifications",orgB),"")
+	if crossTenantInbox.Code!=http.StatusNotFound { t.Fatalf("cross-tenant inbox access must be concealed: got %d, body=%s",crossTenantInbox.Code,crossTenantInbox.Body.String()) }
+	var inboxPayload struct { Notifications []struct { ID string `json:"id"` } `json:"notifications"` }
+	if err := json.Unmarshal(inboxRec.Body.Bytes(),&inboxPayload); err != nil || len(inboxPayload.Notifications)!=2 { t.Fatalf("decode notification inbox: items=%d err=%v",len(inboxPayload.Notifications),err) }
+	markReadRec := request(http.MethodPost,fmt.Sprintf("/api/v1/organizations/%s/notifications/%s/read",orgA,inboxPayload.Notifications[0].ID),"")
+	if markReadRec.Code!=http.StatusOK { t.Fatalf("member should mark own notification read: got %d, body=%s",markReadRec.Code,markReadRec.Body.String()) }
+	markAllRec := request(http.MethodPost,fmt.Sprintf("/api/v1/organizations/%s/notifications/read-all",orgA),"")
+	if markAllRec.Code!=http.StatusOK { t.Fatalf("member should mark all notifications read: got %d, body=%s",markAllRec.Code,markAllRec.Body.String()) }
+	var unreadCount int
+	if err := pool.QueryRow(ctx,`SELECT count(*) FROM notification_inbox WHERE organization_id=$1 AND user_id=$2 AND read_at IS NULL`,orgA,userID).Scan(&unreadCount); err != nil || unreadCount!=0 {
+		t.Fatalf("read actions should clear unread notifications: count=%d err=%v",unreadCount,err)
 	}
 	resolvedIncidents:=request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/incidents?status=resolved",orgA),"")
 	if resolvedIncidents.Code!=http.StatusOK || !strings.Contains(resolvedIncidents.Body.String(),incidentID) { t.Fatalf("healthy observation should resolve the incident: got %d, body=%s",resolvedIncidents.Code,resolvedIncidents.Body.String()) }
