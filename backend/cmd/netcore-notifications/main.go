@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -33,7 +34,7 @@ func main() {
 	dispatcher,err:=notification.NewInboxDispatcher(pool)
 	if err!=nil { logger.Error("notification dispatcher initialization failed","error",err); os.Exit(1) }
 	hostname,_:=os.Hostname()
-	workerID:=hostname+"-"+time.Now().UTC().Format("20060102T150405")+"-"+string(rune(os.Getpid()))
+	workerID:=hostname+"-"+time.Now().UTC().Format("20060102T150405")+"-"+strconv.Itoa(os.Getpid())
 	worker,err:=notification.New(pool,dispatcher,notification.Options{WorkerID:workerID,Logger:logger})
 	if err!=nil { logger.Error("notification worker initialization failed","error",err); os.Exit(1) }
 	logger.Info("Netcore notification worker starting","worker_id",workerID)
