@@ -23,7 +23,7 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [x] Collector protocol and threat model documented (implementation pending)
 - [x] Collector registration, one-time enrollment, hashed credentials, heartbeat authentication, replay protection, and revocation
 - [x] Desired-state delivery and authenticated device telemetry
-- [ ] Basic operator web interface
+- [~] Basic operator web interface — authenticated Next.js shell, organization discovery, live site/device inventory, derived health, and device history are connected; create/edit workflows and remaining operational modules are pending
 
 ## Milestone 2 — First collector
 - [x] Collector enrollment and revocation
