@@ -136,7 +136,8 @@ func (w *Worker) process(ctx context.Context, event Event) {
 	}
 	permanent := false
 	var permanentErr PermanentError
-	if errors.As(err, &permanentErr) { permanent = true }
+	var permanentPtr *PermanentError
+	if errors.As(err, &permanentErr) || errors.As(err, &permanentPtr) { permanent = true }
 	terminal := permanent || event.Attempts >= w.maxAttempts
 	next := time.Now().Add(w.backoff(event.Attempts))
 	// Do not persist provider error strings: they can contain recipient or secret data.
