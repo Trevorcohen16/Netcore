@@ -335,13 +335,6 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 		rec := sendMeasurements(body,fmt.Sprintf("alert-timeout-%d",i))
 		if rec.Code != http.StatusOK { t.Fatalf("timeout observation should be accepted: got %d, body=%s",rec.Code,rec.Body.String()) }
 	}
-	var debugRules, debugRecent, debugTimeouts int
-	if err:=pool.QueryRow(ctx,"SELECT count(*) FROM alert_rules WHERE organization_id=$1 AND metric='device_unreachable' AND enabled=true",orgA).Scan(&debugRules); err!=nil { t.Fatal(err) }
-	if err:=pool.QueryRow(ctx,`SELECT count(*),count(*) FILTER (WHERE result='timeout') FROM (
-		SELECT result FROM collector_measurements WHERE organization_id=$1 AND device_id=$2 AND result IN ('success','timeout')
-		AND observed_at>=now()-interval '90 seconds' ORDER BY observed_at DESC LIMIT 3
-	) recent`,orgA,monitoredDevice).Scan(&debugRecent,&debugTimeouts); err!=nil { t.Fatal(err) }
-	t.Logf("alert debug: rules=%d recent=%d timeouts=%d",debugRules,debugRecent,debugTimeouts)
 	openIncidents := request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/incidents?status=open",orgA),"")
 	if openIncidents.Code != http.StatusOK || !strings.Contains(openIncidents.Body.String(),"Router unreachable") { t.Fatalf("three consecutive timeouts should open an incident: got %d, body=%s",openIncidents.Code,openIncidents.Body.String()) }
 	var incidentPayload struct { Incidents []struct { ID string `json:"id"` } `json:"incidents"` }
