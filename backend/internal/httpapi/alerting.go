@@ -225,30 +225,37 @@ func evaluateDeviceAlertRules(ctx context.Context, tx pgx.Tx, organizationID, de
 	rules:=make([]rule,0)
 	for rows.Next(){var x rule;if err:=rows.Scan(&x.ID,&x.Name,&x.Metric,&x.Threshold,&x.Severity);err!=nil{rows.Close();return err};rules=append(rules,x)}
 	if err:=rows.Err();err!=nil{rows.Close();return err};rows.Close()
+
+	var recent,timeouts int64
+	var packetsSent,packetsReceived int64
+	var averageLatency *float64
+	err=tx.QueryRow(ctx,`SELECT
+		(SELECT count(*) FROM (SELECT result FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
+			AND result IN ('success','timeout') AND observed_at>=now()-interval '90 seconds'
+			ORDER BY observed_at DESC LIMIT 3) latest),
+		(SELECT count(*) FROM (SELECT result FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
+			AND result IN ('success','timeout') AND observed_at>=now()-interval '90 seconds'
+			ORDER BY observed_at DESC LIMIT 3) latest WHERE result='timeout'),
+		(SELECT COALESCE(sum(packets_sent),0) FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
+			AND result IN ('success','timeout') AND observed_at>=now()-interval '5 minutes'),
+		(SELECT COALESCE(sum(packets_received),0) FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
+			AND result IN ('success','timeout') AND observed_at>=now()-interval '5 minutes'),
+		(SELECT avg(latency_ms) FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
+			AND result='success' AND observed_at>=now()-interval '5 minutes')`,organizationID,deviceID).Scan(&recent,&timeouts,&packetsSent,&packetsReceived,&averageLatency)
+	if err!=nil{return err}
+	packetLoss:=float64(0)
+	if packetsSent>0 { packetLoss=float64(packetsSent-packetsReceived)/float64(packetsSent)*100 }
+
 	for _,item:=range rules {
-		var breached bool
+		breached:=false
 		switch item.Metric {
 		case "device_unreachable":
-			var recent int
-			var timeouts int
-			err=tx.QueryRow(ctx,`SELECT count(*),count(*) FILTER (WHERE result='timeout') FROM (
-				SELECT result FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
-				AND result IN ('success','timeout') AND observed_at>=now()-interval '90 seconds' ORDER BY observed_at DESC LIMIT 3
-			) checks`,organizationID,deviceID).Scan(&recent,&timeouts)
-			breached=err==nil && recent==3 && timeouts==3
+			breached=recent==3 && timeouts==3
 		case "packet_loss":
-			var sent,received int64
-			err=tx.QueryRow(ctx,`SELECT COALESCE(sum(packets_sent),0),COALESCE(sum(packets_received),0)
-				FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
-				AND result IN ('success','timeout') AND observed_at>=now()-interval '5 minutes'`,organizationID,deviceID).Scan(&sent,&received)
-			breached=err==nil && sent>0 && float64(sent-received)/float64(sent)*100>=*item.Threshold
+			breached=packetsSent>0 && packetLoss>=*item.Threshold
 		case "latency":
-			var avg *float64
-			err=tx.QueryRow(ctx,`SELECT avg(latency_ms) FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
-				AND result='success' AND observed_at>=now()-interval '5 minutes'`,organizationID,deviceID).Scan(&avg)
-			breached=err==nil && avg!=nil && *avg>=*item.Threshold
+			breached=averageLatency!=nil && *averageLatency>=*item.Threshold
 		}
-		if err!=nil{return err}
 		key:=fmt.Sprintf("alert:%s:device:%s",item.ID,deviceID)
 		if breached {
 			var incidentID string
@@ -276,4 +283,3 @@ func evaluateDeviceAlertRules(ctx context.Context, tx pgx.Tx, organizationID, de
 	}
 	return nil
 }
-
