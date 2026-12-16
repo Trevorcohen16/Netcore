@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type alertRule struct {
@@ -234,7 +233,7 @@ func evaluateDeviceAlertRules(ctx context.Context, tx pgx.Tx, organizationID, de
 			var timeouts int
 			err=tx.QueryRow(ctx,`SELECT count(*),count(*) FILTER (WHERE result='timeout') FROM (
 				SELECT result FROM collector_measurements WHERE organization_id=$1 AND device_id=$2
-				AND result IN ('success','timeout') ORDER BY observed_at DESC LIMIT 3
+				AND result IN ('success','timeout') AND observed_at>=now()-interval '90 seconds' ORDER BY observed_at DESC LIMIT 3
 			) checks`,organizationID,deviceID).Scan(&recent,&timeouts)
 			breached=err==nil && recent==3 && timeouts==3
 		case "packet_loss":
@@ -278,4 +277,3 @@ func evaluateDeviceAlertRules(ctx context.Context, tx pgx.Tx, organizationID, de
 	return nil
 }
 
-var _ *pgxpool.Pool
