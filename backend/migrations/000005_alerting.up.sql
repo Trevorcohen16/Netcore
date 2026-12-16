@@ -27,7 +27,7 @@ CREATE TABLE incident_events (
     organization_id UUID NOT NULL,
     incident_id UUID NOT NULL,
     actor_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
-    event_type TEXT NOT NULL CHECK (event_type IN ('created', 'acknowledged', 'assigned', 'commented', 'resolved', 'reopened', 'recovered')),
+    event_type TEXT NOT NULL CHECK (event_type IN ('created', 'acknowledged', 'investigating', 'assigned', 'commented', 'resolved', 'reopened', 'recovered')),
     message TEXT,
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
