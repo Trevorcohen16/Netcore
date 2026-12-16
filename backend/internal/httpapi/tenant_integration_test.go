@@ -323,6 +323,42 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if duplicateRec.Code != http.StatusOK || !strings.Contains(duplicateRec.Body.String(), "\"duplicates\":1") {
 		t.Fatalf("duplicate measurement should be idempotently acknowledged: got %d, body=%s", duplicateRec.Code, duplicateRec.Body.String())
 	}
+
+	// Alert rules automatically open one deduplicated incident after three fresh timeouts,
+	// and resolve it when a successful check demonstrates recovery.
+	alertRuleRec := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/alert-rules", orgA),
+		`{"name":"Router unreachable","metric":"device_unreachable","severity":"critical"}`)
+	if alertRuleRec.Code != http.StatusCreated { t.Fatalf("owner should create alert rule: got %d, body=%s", alertRuleRec.Code, alertRuleRec.Body.String()) }
+	for i, id := range []string{"44444444-4444-4444-8444-444444444441","44444444-4444-4444-8444-444444444442","44444444-4444-4444-8444-444444444443"} {
+		at := time.Now().UTC().Add(time.Duration(i-2)*time.Second).Format(time.RFC3339Nano)
+		body := []byte(fmt.Sprintf(`{"measurements":[{"measurement_id":%q,"device_id":%q,"check_type":"icmp","result":"timeout","observed_at":%q,"packets_sent":3,"packets_received":0,"config_version":1}]}`,id,monitoredDevice,at))
+		rec := sendMeasurements(body,fmt.Sprintf("alert-timeout-%d",i))
+		if rec.Code != http.StatusOK { t.Fatalf("timeout observation should be accepted: got %d, body=%s",rec.Code,rec.Body.String()) }
+	}
+	openIncidents := request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/incidents?status=open",orgA),"")
+	if openIncidents.Code != http.StatusOK || !strings.Contains(openIncidents.Body.String(),"Router unreachable") { t.Fatalf("three consecutive timeouts should open an incident: got %d, body=%s",openIncidents.Code,openIncidents.Body.String()) }
+	var incidentPayload struct { Incidents []struct { ID string `json:"id"` } `json:"incidents"` }
+	if err:=json.Unmarshal(openIncidents.Body.Bytes(),&incidentPayload); err!=nil || len(incidentPayload.Incidents)!=1 { t.Fatalf("expected one deduplicated active incident: %+v err=%v",incidentPayload,err) }
+	incidentID:=incidentPayload.Incidents[0].ID
+	ackRec:=request(http.MethodPost,fmt.Sprintf("/api/v1/organizations/%s/incidents/%s/acknowledge",orgA,incidentID),"")
+	if ackRec.Code!=http.StatusOK { t.Fatalf("incident should be acknowledged: got %d, body=%s",ackRec.Code,ackRec.Body.String()) }
+	investigateRec:=request(http.MethodPost,fmt.Sprintf("/api/v1/organizations/%s/incidents/%s/investigate",orgA,incidentID),"")
+	if investigateRec.Code!=http.StatusOK { t.Fatalf("incident should move to investigation: got %d, body=%s",investigateRec.Code,investigateRec.Body.String()) }
+	assignRec:=request(http.MethodPost,fmt.Sprintf("/api/v1/organizations/%s/incidents/%s/assign",orgA,incidentID),fmt.Sprintf(`{"user_id":%q}`,userID))
+	if assignRec.Code!=http.StatusOK { t.Fatalf("incident should be assigned to an organization member: got %d, body=%s",assignRec.Code,assignRec.Body.String()) }
+	commentRec:=request(http.MethodPost,fmt.Sprintf("/api/v1/organizations/%s/incidents/%s/comments",orgA,incidentID),`{"message":"Investigating the POP uplink."}`)
+	if commentRec.Code!=http.StatusCreated { t.Fatalf("incident comment should be recorded: got %d, body=%s",commentRec.Code,commentRec.Body.String()) }
+	crossTenantIncidents:=request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/incidents",orgB),"")
+	if crossTenantIncidents.Code!=http.StatusNotFound { t.Fatalf("cross-tenant incident listing must be concealed: got %d",crossTenantIncidents.Code) }
+	recoveryAt:=time.Now().UTC().Add(time.Second).Format(time.RFC3339Nano)
+	recoveryBody:=[]byte(fmt.Sprintf(`{"measurements":[{"measurement_id":"55555555-5555-4555-8555-555555555555","device_id":%q,"check_type":"icmp","result":"success","observed_at":%q,"latency_ms":10,"packets_sent":3,"packets_received":3,"config_version":1}]}`,monitoredDevice,recoveryAt))
+	recoveryRec:=sendMeasurements(recoveryBody,"alert-recovery")
+	if recoveryRec.Code!=http.StatusOK { t.Fatalf("recovery measurement should be accepted: got %d, body=%s",recoveryRec.Code,recoveryRec.Body.String()) }
+	resolvedIncidents:=request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/incidents?status=resolved",orgA),"")
+	if resolvedIncidents.Code!=http.StatusOK || !strings.Contains(resolvedIncidents.Body.String(),incidentID) { t.Fatalf("healthy observation should resolve the incident: got %d, body=%s",resolvedIncidents.Code,resolvedIncidents.Body.String()) }
+	timelineRec:=request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/incidents/%s/timeline",orgA,incidentID),"")
+	if timelineRec.Code!=http.StatusOK || !strings.Contains(timelineRec.Body.String(),"recovered") || !strings.Contains(timelineRec.Body.String(),"commented") { t.Fatalf("incident timeline should include comments and recovery: got %d, body=%s",timelineRec.Code,timelineRec.Body.String()) }
+
 	var unassignedDevice string
 	if err := pool.QueryRow(ctx, "INSERT INTO devices (organization_id,site_id,name,management_address,device_type,monitoring_enabled) VALUES ($1,$2,'Unassigned Test Router','192.0.2.31','router',true) RETURNING id::text", orgA, siteA).Scan(&unassignedDevice); err != nil {
 		t.Fatalf("create unassigned test device: %v", err)
