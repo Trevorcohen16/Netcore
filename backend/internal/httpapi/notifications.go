@@ -1,16 +1,16 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 )
 
 type inboxNotification struct {
 	ID string `json:"id"`
 	EventType string `json:"event_type"`
-	Payload []byte `json:"payload"`
+	Payload json.RawMessage `json:"payload"`
 	CreatedAt time.Time `json:"created_at"`
 	ReadAt *time.Time `json:"read_at,omitempty"`
 }
@@ -82,4 +82,3 @@ func (s *Server) markAllNotificationsRead(w http.ResponseWriter,r *http.Request)
 	writeJSON(w,200,map[string]any{"status":"read","updated":tag.RowsAffected()})
 }
 
-var _ = strings.TrimSpace
