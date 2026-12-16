@@ -227,6 +227,7 @@ func (s *Server) ingestCollectorMeasurements(w http.ResponseWriter, r *http.Requ
 	if err!=nil { writeError(w,503,"temporarily_unavailable","Please try again shortly."); return }
 	defer func(){ _=tx.Rollback(ctx) }()
 	accepted,duplicates:=0,0
+	evaluateDevices:=map[string]bool{}
 	for _,m:=range input.Measurements {
 		if !organizationIDPattern.MatchString(m.DeviceID) || !organizationIDPattern.MatchString(m.MeasurementID) ||
 			m.CheckType!="icmp" || (m.Result!="success" && m.Result!="timeout" && m.Result!="error") ||
@@ -256,12 +257,18 @@ func (s *Server) ingestCollectorMeasurements(w http.ResponseWriter, r *http.Requ
 		if m.Result == "error" {
 			continue
 		}
-		status := "offline"
+		status := "unreachable"
 		if m.Result == "success" {
 			status = "online"
 		}
+		evaluateDevices[m.DeviceID] = true
 		if _, err = tx.Exec(ctx, `UPDATE devices SET status=$1,last_seen_at=CASE WHEN $1='online' THEN $2 ELSE last_seen_at END,updated_at=now() WHERE id=$3 AND organization_id=$4`, status, m.ObservedAt, m.DeviceID, identity.OrganizationID); err != nil {
 			writeError(w,500,"device_status_update_failed","Device status could not be updated."); return
+		}
+	}
+	for deviceID := range evaluateDevices {
+		if err = evaluateDeviceAlertRules(ctx, tx, identity.OrganizationID, deviceID); err != nil {
+			writeError(w,500,"alert_evaluation_failed","Measurements were not committed because alert evaluation failed."); return
 		}
 	}
 	if err=tx.Commit(ctx); err!=nil { writeError(w,500,"measurement_commit_failed","Measurements could not be committed."); return }
