@@ -256,6 +256,15 @@ func probeICMP(ctx context.Context, address string, packets int, timeout time.Du
 		return 0, nil, fmt.Errorf("open unprivileged ICMP socket: %w", err)
 	}
 	defer conn.Close()
+	finished := make(chan struct{})
+	defer close(finished)
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = conn.Close()
+		case <-finished:
+		}
+	}()
 
 	deadline := time.Now().Add(timeout)
 	if err := conn.SetDeadline(deadline); err != nil {
@@ -296,10 +305,11 @@ func probeICMP(ctx context.Context, address string, packets int, timeout time.Du
 			}
 			return received, nil, fmt.Errorf("receive ICMP reply: %w", err)
 		}
-		peerIP, _, parseErr := net.ParseCIDR(peer.String())
-		if parseErr != nil {
-			peerIP = net.ParseIP(peer.String())
+		peerHost, _, splitErr := net.SplitHostPort(peer.String())
+		if splitErr != nil {
+			peerHost = peer.String()
 		}
+		peerIP := net.ParseIP(strings.Trim(peerHost, "[]"))
 		if peerIP == nil || !peerIP.Equal(ip) {
 			continue
 		}
@@ -314,9 +324,13 @@ func probeICMP(ctx context.Context, address string, packets int, timeout time.Du
 		if _, expected := sentAt[echo.Seq]; !expected {
 			continue
 		}
+		sentTime, exists := sentAt[echo.Seq]
+		if !exists {
+			continue
+		}
 		delete(sentAt, echo.Seq)
 		received++
-		totalLatency += time.Since(sentAtTime(sentAt, echo.Seq, time.Now()))
+		totalLatency += time.Since(sentTime)
 	}
 
 	if received == 0 {
@@ -329,10 +343,6 @@ func probeICMP(ctx context.Context, address string, packets int, timeout time.Du
 	return received, &averageMS, nil
 }
 
-// sentAtTime is separated to keep sequence validation and RTT calculation easy to test.
-func sentAtTime(_ map[int]time.Time, _ int, fallback time.Time) time.Time {
-	return fallback
-}
 
 func checkTarget(ctx context.Context, item target, state desiredState) (measurement, error) {
 	id, err := newMeasurementID()
