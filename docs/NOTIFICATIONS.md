@@ -1,0 +1,61 @@
+# Notification Infrastructure
+
+## Goals
+
+Deliver incident notifications asynchronously without coupling monitoring ingestion to an external provider. The notification pipeline is part of Netcore Community.
+
+## Architecture
+
+1. Incident evaluation creates or updates an incident and inserts a notification outbox row in the same PostgreSQL transaction.
+2. A separate worker claims due rows using `FOR UPDATE SKIP LOCKED` and a bounded lease.
+3. The worker resolves organization and user notification preferences, then dispatches to configured channels.
+4. Each delivery attempt is recorded. Transient failures are retried with exponential backoff and jitter; permanent failures are marked failed.
+5. Operators can inspect delivery status and attempt history without exposing provider credentials.
+
+## Data model
+
+- `notification_outbox`: tenant ID, event type, aggregate ID, JSON payload, status, attempts, available_at, lease owner/expiry, created_at, processed_at.
+- `notification_deliveries`: tenant ID, outbox ID, recipient/channel, status, attempt count, provider message ID, last error (sanitized), next_attempt_at, timestamps.
+- `notification_preferences`: tenant ID, user ID, channel, enabled flag, minimum severity, optional quiet hours/timezone.
+- `notification_endpoints`: tenant ID, endpoint type, destination, encrypted secret/configuration, enabled state, timestamps.
+
+Use composite tenant foreign keys for every tenant-owned relationship. Add indexes for due outbox work, delivery history by tenant/time, and active endpoints.
+
+## Reliability and concurrency
+
+- Insert the outbox event in the same transaction as incident creation/recovery.
+- Claim rows in short transactions with `FOR UPDATE SKIP LOCKED`; never hold a DB transaction open during network I/O.
+- Use a lease so crashed workers do not strand work.
+- Make dispatch idempotent using a stable event/delivery key. A provider timeout can occur after the provider accepted a message, so exactly-once delivery cannot be guaranteed; design for at-least-once delivery and duplicate-resistant consumers.
+- Retry transient network errors, rate limits, and provider 5xx responses. Do not retry invalid recipients or rejected configuration indefinitely.
+- Apply bounded exponential backoff with jitter and a maximum attempt count; retain terminal failures for inspection.
+- Bound worker concurrency, request timeouts, payload size, and per-tenant delivery rates.
+
+## Security
+
+- Never store provider credentials or webhook signing secrets in plaintext.
+- Do not include passwords, session tokens, collector credentials, SNMP secrets, or sensitive raw telemetry in notification payloads.
+- Sanitize provider errors before storing or displaying them.
+- Webhooks must use HTTPS, reject credentials in URLs, validate ports and hostnames, block loopback/private/link-local/multicast/reserved IP ranges, and revalidate DNS results at connection time to mitigate DNS rebinding.
+- Disable redirects for webhook delivery or revalidate every redirect target under the same SSRF policy.
+- Sign outbound webhooks with HMAC and include a timestamp and stable event ID for replay detection.
+- Encrypt endpoint secrets with an application-managed key supplied outside the database; support key rotation.
+- Keep tenant authorization checks on all preference, endpoint, and delivery-history APIs.
+
+## Initial delivery scope
+
+1. In-app incident notification feed and durable outbox.
+2. Email delivery through a provider-neutral interface and one configurable adapter.
+3. Signed outbound webhooks with strict SSRF defenses.
+4. Per-user preferences and severity thresholds.
+5. Delivery history, retry visibility, and operational metrics.
+
+Telegram/SMS, escalation policies, maintenance windows, and multi-provider failover can follow after the initial pipeline is tested.
+
+## Operational requirements
+
+Expose worker health, queue depth, oldest pending event age, retry counts, and terminal failure counts. Provide graceful shutdown and ensure expired leases are recoverable. Document backup/restore implications for the outbox and delivery history.
+
+## Testing
+
+Test transaction rollback, concurrent claiming, lease expiry, idempotency, retry schedules, permanent vs transient errors, tenant isolation, preference filtering, secret redaction, webhook SSRF cases (including IPv4/IPv6 and DNS rebinding), and worker shutdown.
