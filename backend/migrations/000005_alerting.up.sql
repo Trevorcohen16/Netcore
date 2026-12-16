@@ -1,4 +1,5 @@
 ALTER TABLE incidents DROP CONSTRAINT IF EXISTS incidents_organization_id_deduplication_key_key;
+ALTER TABLE incidents ADD CONSTRAINT incidents_org_id_unique UNIQUE (organization_id,id);
 CREATE UNIQUE INDEX incidents_active_deduplication_idx
     ON incidents (organization_id, deduplication_key)
     WHERE status <> 'resolved';
