@@ -257,7 +257,7 @@ func (s *Server) ingestCollectorMeasurements(w http.ResponseWriter, r *http.Requ
 		if m.Result == "error" {
 			continue
 		}
-		status := "unreachable"
+		status := "degraded"
 		if m.Result == "success" {
 			status = "online"
 		}
