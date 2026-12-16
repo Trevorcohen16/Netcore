@@ -242,8 +242,8 @@ func probeICMP(ctx context.Context, address string, packets int, timeout time.Du
 	network := "udp4"
 	localAddress := "0.0.0.0"
 	protocol := 1
-	requestType := ipv4.ICMPTypeEcho
-	replyType := ipv4.ICMPTypeEchoReply
+	var requestType icmp.Type = ipv4.ICMPTypeEcho
+	var replyType icmp.Type = ipv4.ICMPTypeEchoReply
 	if ip.To4() == nil {
 		network = "udp6"
 		localAddress = "::"
@@ -473,4 +473,15 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Print("Netcore Collector stopped")
+}
+
+func wait(ctx context.Context, duration time.Duration) bool {
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
