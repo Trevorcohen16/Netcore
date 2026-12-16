@@ -59,3 +59,8 @@ Expose worker health, queue depth, oldest pending event age, retry counts, and t
 ## Testing
 
 Test transaction rollback, concurrent claiming, lease expiry, idempotency, retry schedules, permanent vs transient errors, tenant isolation, preference filtering, secret redaction, webhook SSRF cases (including IPv4/IPv6 and DNS rebinding), and worker shutdown.
+
+
+## Worker implementation status
+
+The Go worker package at `backend/internal/notification` implements bounded batch claiming with `FOR UPDATE SKIP LOCKED`, expiring leases, dispatch outside database transactions, bounded concurrency, per-delivery timeouts, graceful cancellation, retry backoff with jitter, terminal failure handling, and sanitized persisted error codes. It deliberately requires a `Dispatcher`; no provider is configured by this package, so events must not be marked delivered until a real delivery adapter succeeds. Unit tests use a fake store and dispatcher. PostgreSQL concurrency and lease-expiry integration tests remain required before production use.
