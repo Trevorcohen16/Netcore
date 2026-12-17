@@ -80,3 +80,8 @@ Run the worker from the backend module with `go run ./cmd/netcore-notifications`
 - Worker and dispatcher unit coverage exists, but PostgreSQL concurrency, expired-lease recovery, and end-to-end inbox integration tests still need to be added.
 - The worker is a separate process and must be deployed as a background service alongside the API. The API does not start a hidden worker goroutine.
 - Notification preferences, email delivery, signed webhooks, delivery attempt history, and operational metrics remain future work.
+
+
+## Per-user in-app preferences
+
+Each organization member can configure their own in-app notification delivery using `GET` and `PUT /api/v1/organizations/{organizationID}/notification-preferences`. Defaults are enabled with minimum severity `info`. Supported minimum severity values are `info`, `warning`, `major`, and `critical`; the inbox dispatcher filters each event against the recipient's preference before creating an inbox row. Preferences are scoped to both organization and authenticated user, and are removed when membership is removed. Email and webhook preferences are not yet available.
