@@ -38,7 +38,7 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [x] Alert rules for unreachable devices, packet loss and latency with active-incident deduplication and recovery transitions
 - [x] Incident acknowledge, investigate, assign, annotate, resolve, and activity timeline
 - [ ] Maintenance windows
-- [~] Durable notification outbox with transactional incident enqueue, leased Go worker, retry handling, idempotent in-app fan-out, and tenant/user-scoped inbox API; PostgreSQL concurrency and end-to-end tests pending
+- [~] Durable notification outbox with transactional incident enqueue, leased Go worker, retry handling, idempotent in-app fan-out, tenant/user-scoped inbox API, and per-user in-app severity preferences; PostgreSQL concurrency and end-to-end worker tests pending
 - [ ] Email and signed webhook delivery (in-app channel implemented; provider adapters pending)
 - [x] Incident timeline and audit history
 - [ ] Email, SMS, Telegram and webhook notification delivery
