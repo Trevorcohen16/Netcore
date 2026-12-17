@@ -9,6 +9,7 @@ export type History = { range: string; summary: { checks: number; successful: nu
 export type AlertRule = { id: string; name: string; metric: "device_unreachable" | "packet_loss" | "latency"; threshold?: number; severity: "info" | "warning" | "major" | "critical"; enabled: boolean; created_at: string; updated_at: string };
 export type Incident = { id: string; site_id?: string; device_id?: string; title: string; description?: string; severity: string; status: "open" | "acknowledged" | "investigating" | "resolved"; assigned_user_id?: string; opened_at: string; acknowledged_at?: string; resolved_at?: string };
 export type IncidentEvent = { id: number; type: string; message?: string; actor_user_id?: string; created_at: string };
+export type NotificationPreferences = { in_app_enabled: boolean; minimum_severity: "info" | "warning" | "major" | "critical" };
 export type InboxNotification = { id: string; event_type: string; payload: { incident_id?: string; title?: string; severity?: string; status?: string; site_id?: string; device_id?: string }; created_at: string; read_at?: string };
 
 type APIError = { message?: string; error?: string };
@@ -47,6 +48,8 @@ export const endpoints = {
   assignIncident: (org: string, id: string, userID: string) => api<{ status: string }>(`/api/v1/organizations/${org}/incidents/${id}/assign`, { method: "POST", body: JSON.stringify({ user_id: userID }) }),
   commentIncident: (org: string, id: string, message: string) => api<{ status: string }>(`/api/v1/organizations/${org}/incidents/${id}/comments`, { method: "POST", body: JSON.stringify({ message }) }),
   incidentTimeline: (org: string, id: string) => api<{ events: IncidentEvent[]; count: number }>(`/api/v1/organizations/${org}/incidents/${id}/timeline`),
+  notificationPreferences: (org: string) => api<NotificationPreferences>(`/api/v1/organizations/${org}/notification-preferences`),
+  updateNotificationPreferences: (org: string, preferences: NotificationPreferences) => api<NotificationPreferences>(`/api/v1/organizations/${org}/notification-preferences`, { method: "PUT", body: JSON.stringify(preferences) }),
   notifications: (org: string) => api<{ notifications: InboxNotification[]; count: number; unread_count: number }>(`/api/v1/organizations/${org}/notifications?limit=50`),
   markNotificationRead: (org: string, id: string) => api<{ status: string }>(`/api/v1/organizations/${org}/notifications/${id}/read`, { method: "POST" }),
   markAllNotificationsRead: (org: string) => api<{ status: string; updated: number }>(`/api/v1/organizations/${org}/notifications/read-all`, { method: "POST" }),
