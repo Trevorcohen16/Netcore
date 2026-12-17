@@ -32,7 +32,20 @@ export default function NotificationPanel({ organizationID }: { organizationID: 
     return () => window.clearInterval(timer);
   }, [refresh]);
 
-  async function savePreferences(next: NotificationPreferences) {\n    setPreferences(next);\n    setSavingPreferences(true);\n    try {\n      const saved = await endpoints.updateNotificationPreferences(organizationID, next);\n      setPreferences(saved);\n      await refresh();\n    } catch (err) {\n      setError(err instanceof Error ? err.message : "Preferences could not be saved.");\n      void refresh();\n    } finally { setSavingPreferences(false); }\n  }\n\n  async function markRead(id: string) {
+  async function savePreferences(next: NotificationPreferences) {
+    setPreferences(next);
+    setSavingPreferences(true);
+    try {
+      const saved = await endpoints.updateNotificationPreferences(organizationID, next);
+      setPreferences(saved);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Preferences could not be saved.");
+      void refresh();
+    } finally { setSavingPreferences(false); }
+  }
+
+  async function markRead(id: string) {
     setBusy(id);
     try {
       await endpoints.markNotificationRead(organizationID, id);
@@ -61,7 +74,12 @@ export default function NotificationPanel({ organizationID }: { organizationID: 
 
   return <section className="data-panel notification-panel">
     <div className="panel-title"><div><h2>Your notifications</h2><p>{unread} unread · Updates automatically every 30 seconds</p></div><div className="notification-actions"><button className="secondary-button" onClick={() => void refresh()}>Refresh</button><button className="secondary-button" disabled={!unread || !!busy} onClick={() => void markAllRead()}>{busy === "all" ? "Updating…" : "Mark all read"}</button></div></div>
-    <div className="notification-preferences">\n      <label><input type="checkbox" checked={preferences.in_app_enabled} disabled={savingPreferences} onChange={(event) => void savePreferences({ ...preferences, in_app_enabled: event.target.checked })} /> In-app notifications</label>\n      <label>Minimum severity <select value={preferences.minimum_severity} disabled={savingPreferences} onChange={(event) => void savePreferences({ ...preferences, minimum_severity: event.target.value as NotificationPreferences["minimum_severity"] })}><option value="info">Info and above</option><option value="warning">Warning and above</option><option value="major">Major and above</option><option value="critical">Critical only</option></select></label>\n      {savingPreferences && <span>Saving…</span>}\n    </div>\n    {error && <p className="notification-error" role="alert">{error}</p>}
+    <div className="notification-preferences">
+      <label><input type="checkbox" checked={preferences.in_app_enabled} disabled={savingPreferences} onChange={(event) => void savePreferences({ ...preferences, in_app_enabled: event.target.checked })} /> In-app notifications</label>
+      <label>Minimum severity <select value={preferences.minimum_severity} disabled={savingPreferences} onChange={(event) => void savePreferences({ ...preferences, minimum_severity: event.target.value as NotificationPreferences["minimum_severity"] })}><option value="info">Info and above</option><option value="warning">Warning and above</option><option value="major">Major and above</option><option value="critical">Critical only</option></select></label>
+      {savingPreferences && <span>Saving…</span>}
+    </div>
+    {error && <p className="notification-error" role="alert">{error}</p>}
     {loading ? <p className="empty-copy">Loading notifications…</p> : items.length === 0 ? <div className="notification-empty"><strong>You’re all caught up</strong><span>Incident alerts and recovery updates will appear here.</span></div> :
       <div className="notification-list">{items.map((item) => {
         const title = item.payload?.title || (item.event_type === "incident.recovered" ? "Incident recovered" : "New incident");
