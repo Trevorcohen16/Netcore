@@ -2,9 +2,12 @@ package httpapi
 
 import (
     "encoding/json"
+    "errors"
     "io"
     "net/http"
     "strings"
+
+    "github.com/jackc/pgx/v5"
 )
 
 type notificationPreference struct {
@@ -23,7 +26,7 @@ func (s *Server) getNotificationPreferences(w http.ResponseWriter, r *http.Reque
         WHERE organization_id=$1 AND user_id=$2`,scope.ID,user.ID).Scan(&p.InAppEnabled,&p.MinimumSeverity)
     if err != nil {
         // No row means defaults; other database failures remain server errors.
-        if err.Error() != "no rows in result set" {
+        if !errors.Is(err, pgx.ErrNoRows) {
             writeError(w,500,"notification_preferences_load_failed","Notification preferences could not be loaded."); return
         }
         p=notificationPreference{InAppEnabled:true,MinimumSeverity:"info"}
