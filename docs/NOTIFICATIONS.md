@@ -63,7 +63,7 @@ Test transaction rollback, concurrent claiming, lease expiry, idempotency, retry
 
 ## Worker implementation status
 
-The Go worker package at `backend/internal/notification` implements bounded batch claiming with `FOR UPDATE SKIP LOCKED`, expiring leases, dispatch outside database transactions, bounded concurrency, per-delivery timeouts, graceful cancellation, retry backoff with jitter, terminal failure handling, and sanitized persisted error codes. It deliberately requires a `Dispatcher`; no provider is configured by this package, so events must not be marked delivered until a real delivery adapter succeeds. Unit tests use a fake store and dispatcher. PostgreSQL concurrency and lease-expiry integration tests remain required before production use.
+The Go worker package at `backend/internal/notification` implements bounded batch claiming with `FOR UPDATE SKIP LOCKED`, expiring leases, dispatch outside database transactions, bounded concurrency, per-delivery timeouts, graceful cancellation, retry backoff with jitter, terminal failure handling, and sanitized persisted error codes. It deliberately requires a `Dispatcher`; no provider is configured by this package, so events must not be marked delivered until a real delivery adapter succeeds. Unit tests use a fake store and dispatcher. PostgreSQL integration coverage now exercises exclusive concurrent claims, successful completion, retryable and permanent failures, and expired-lease recovery. These tests still need a green CI run on the latest branch head before this milestone is considered verified.
 
 ## Implemented in-app delivery
 
@@ -77,7 +77,7 @@ Run the worker from the backend module with `go run ./cmd/netcore-notifications`
 
 ## Current limitations
 
-- Worker and dispatcher unit coverage exists. PostgreSQL concurrency, expired-lease recovery, and end-to-end inbox integration tests still need to be added.
+- Worker and dispatcher unit coverage exists. PostgreSQL worker lifecycle tests cover concurrent claims, completion, retryable/permanent failure, and lease recovery; end-to-end inbox delivery and crash-after-provider-acceptance tests remain outstanding.
 - The worker is a separate process and must be deployed as a background service alongside the API. The API does not start a hidden worker goroutine.
 - Email delivery, signed webhooks, delivery attempt dashboards, and external metrics export remain future work.
 
@@ -93,4 +93,4 @@ Migration `000009_notification_delivery_observability` adds a durable attempt le
 
 The authenticated organization-scoped endpoint `GET /api/v1/organizations/{organizationID}/notification-deliveries` returns queue counts (pending, processing, delivered, failed), the age of the oldest pending/processing event, and recent attempt records. The optional `limit` is bounded to 1–100. No provider secrets or raw provider error messages are exposed. Access follows the organization's `organization:read` permission.
 
-This is an operational API foundation, not yet a visual delivery dashboard or a complete metrics exporter. PostgreSQL integration tests still need to exercise actual worker claim/complete/retry/lease-expiry transitions.
+This is an operational API foundation, not yet a visual delivery dashboard or a complete metrics exporter. PostgreSQL integration tests in `backend/internal/notification/worker_integration_test.go` exercise actual worker claim/complete/retry/lease-expiry transitions. CI verification is required before production use.
