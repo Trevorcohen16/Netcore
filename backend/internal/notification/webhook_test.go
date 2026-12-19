@@ -12,6 +12,8 @@ func (r staticIPResolver) LookupNetIP(context.Context, string, string) ([]netip.
 func TestValidateWebhookURL(t *testing.T) {
 	valid, err := validateWebhookURL("https://hooks.example.com/events")
 	if err != nil || valid.Hostname() != "hooks.example.com" { t.Fatalf("valid URL rejected: %v", err) }
+	ipv6, err := validateWebhookURL("https://[2606:4700:4700::1111]/events")
+	if err != nil || ipv6.Hostname() != "2606:4700:4700::1111" { t.Fatalf("public IPv6 URL rejected: %v", err) }
 	for _, raw := range []string{
 		"http://hooks.example.com/events",
 		"https://user:pass@hooks.example.com/events",
@@ -27,7 +29,7 @@ func TestWebhookRejectsNonPublicAddresses(t *testing.T) {
 	for _, raw := range []string{
 		"127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1",
 		"169.254.169.254", "100.64.0.1", "::1", "fc00::1", "fe80::1",
-		"224.0.0.1", "2001:db8::1",
+		"224.0.0.1", "2001:db8::1", "2002:0808:0808::1",
 	} {
 		ip := netip.MustParseAddr(raw)
 		if isPublicWebhookIP(ip) { t.Errorf("expected non-public IP rejection: %s", raw) }
