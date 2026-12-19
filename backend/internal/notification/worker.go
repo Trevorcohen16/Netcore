@@ -168,18 +168,34 @@ func (s pgStore) Claim(ctx context.Context, owner string, limit int, lease time.
 	tx, err := s.pool.Begin(ctx)
 	if err != nil { return nil, err }
 	defer func(){ _ = tx.Rollback(ctx) }()
-	rows, err := tx.Query(ctx, `WITH due AS (
-		SELECT id FROM notification_outbox
+	rows, err := tx.Query(ctx, `WITH due AS MATERIALIZED (
+		SELECT id, organization_id, status FROM notification_outbox
 		WHERE (status='pending' AND available_at<=now())
 		   OR (status='processing' AND lease_expires_at<=now())
 		ORDER BY available_at,created_at
 		LIMIT $1 FOR UPDATE SKIP LOCKED
+	), abandoned AS (
+		UPDATE notification_delivery_attempts a
+		SET status='abandoned', completed_at=now(),
+		    duration_ms=GREATEST(0, EXTRACT(EPOCH FROM (now()-a.started_at))::bigint * 1000),
+		    error_code='worker_lease_expired'
+		FROM due
+		WHERE due.status='processing' AND a.organization_id=due.organization_id
+		  AND a.outbox_id=due.id AND a.status='started'
+		RETURNING a.id
+	), claimed AS (
+		UPDATE notification_outbox o
+		SET status='processing', lease_owner=$2, lease_expires_at=now()+$3 * interval '1 millisecond',
+		    attempts=o.attempts+1, last_attempt_at=now(), failed_at=NULL, last_error=NULL
+		FROM due WHERE o.id=due.id AND o.organization_id=due.organization_id
+		RETURNING o.id,o.organization_id,o.event_type,o.aggregate_id,o.payload,o.attempts
+	), logged AS (
+		INSERT INTO notification_delivery_attempts (organization_id,outbox_id,attempt_number,worker_id,status)
+		SELECT organization_id,id,attempts,$2,'started' FROM claimed
+		RETURNING outbox_id,organization_id
 	)
-	UPDATE notification_outbox o
-	SET status='processing', lease_owner=$2, lease_expires_at=now()+$3 * interval '1 millisecond',
-	    attempts=o.attempts+1, last_error=NULL
-	FROM due WHERE o.id=due.id
-	RETURNING o.id::text,o.organization_id::text,o.event_type,o.aggregate_id::text,o.payload,o.attempts`,
+	SELECT c.id::text,c.organization_id::text,c.event_type,c.aggregate_id::text,c.payload,c.attempts
+	FROM claimed c JOIN logged l ON l.organization_id=c.organization_id AND l.outbox_id=c.id`,
 		limit, owner, lease.Milliseconds())
 	if err != nil { return nil, err }
 	defer rows.Close()
@@ -196,14 +212,46 @@ func (s pgStore) Claim(ctx context.Context, owner string, limit int, lease time.
 }
 
 func (s pgStore) Complete(ctx context.Context, id, owner string) error {
-	tag,err:=s.pool.Exec(ctx,`UPDATE notification_outbox SET status='delivered',lease_owner=NULL,lease_expires_at=NULL,processed_at=now(),last_error=NULL
-		WHERE id=$1 AND status='processing' AND lease_owner=$2`,id,owner)
-	if err!=nil{return err}; if tag.RowsAffected()!=1{return fmt.Errorf("notification lease no longer owned for event %s",id)}; return nil
+	tx, err := s.pool.Begin(ctx)
+	if err != nil { return err }
+	defer func(){ _ = tx.Rollback(ctx) }()
+	var organizationID string
+	var attempt int
+	err = tx.QueryRow(ctx,`UPDATE notification_outbox
+		SET status='delivered',lease_owner=NULL,lease_expires_at=NULL,processed_at=now(),failed_at=NULL,last_error=NULL
+		WHERE id=$1 AND status='processing' AND lease_owner=$2
+		RETURNING organization_id::text,attempts`,id,owner).Scan(&organizationID,&attempt)
+	if err != nil { return err }
+	tag, err := tx.Exec(ctx,`UPDATE notification_delivery_attempts
+		SET status='delivered',completed_at=now(),
+		    duration_ms=GREATEST(0,EXTRACT(EPOCH FROM (now()-started_at))::bigint * 1000),error_code=NULL
+		WHERE organization_id=$1 AND outbox_id=$2 AND attempt_number=$3 AND status='started'`,organizationID,id,attempt)
+	if err != nil { return err }
+	if tag.RowsAffected()!=1 { return fmt.Errorf("notification attempt record missing for event %s",id) }
+	return tx.Commit(ctx)
 }
 
 func (s pgStore) Retry(ctx context.Context, id, owner string, next time.Time, safeError string, terminal bool) error {
-	status:="pending"; if terminal {status="failed"}
-	tag,err:=s.pool.Exec(ctx,`UPDATE notification_outbox SET status=$1,available_at=$2,lease_owner=NULL,lease_expires_at=NULL,last_error=$3,processed_at=CASE WHEN $1='failed' THEN now() ELSE NULL END
-		WHERE id=$4 AND status='processing' AND lease_owner=$5`,status,next,safeError,id,owner)
-	if err!=nil{return err}; if tag.RowsAffected()!=1{return pgx.ErrNoRows}; return nil
+	status:="pending"; attemptStatus:="retryable_failed"
+	if terminal { status="failed"; attemptStatus="permanent_failed" }
+	tx,err:=s.pool.Begin(ctx)
+	if err!=nil{return err}
+	defer func(){ _ = tx.Rollback(ctx) }()
+	var organizationID string
+	var attempt int
+	err=tx.QueryRow(ctx,`UPDATE notification_outbox
+		SET status=$1,available_at=$2,lease_owner=NULL,lease_expires_at=NULL,last_error=$3,
+		    processed_at=CASE WHEN $1='failed' THEN now() ELSE NULL END,
+		    failed_at=CASE WHEN $1='failed' THEN now() ELSE NULL END
+		WHERE id=$4 AND status='processing' AND lease_owner=$5
+		RETURNING organization_id::text,attempts`,status,next,safeError,id,owner).Scan(&organizationID,&attempt)
+	if err!=nil { if errors.Is(err,pgx.ErrNoRows){return pgx.ErrNoRows}; return err }
+	tag,err:=tx.Exec(ctx,`UPDATE notification_delivery_attempts
+		SET status=$1,completed_at=now(),
+		    duration_ms=GREATEST(0,EXTRACT(EPOCH FROM (now()-started_at))::bigint * 1000),error_code=$2
+		WHERE organization_id=$3 AND outbox_id=$4 AND attempt_number=$5 AND status='started'`,
+		attemptStatus,safeError,organizationID,id,attempt)
+	if err!=nil{return err}
+	if tag.RowsAffected()!=1{return fmt.Errorf("notification attempt record missing for event %s",id)}
+	return tx.Commit(ctx)
 }
