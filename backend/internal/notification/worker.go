@@ -233,7 +233,8 @@ func (s pgStore) Complete(ctx context.Context, id, owner string) error {
 
 func (s pgStore) Retry(ctx context.Context, id, owner string, next time.Time, safeError string, terminal bool) error {
 	status:="pending"; attemptStatus:="retryable_failed"
-	if terminal { status="failed"; attemptStatus="permanent_failed" }
+	if terminal { status="failed"; attemptStatus="exhausted" }
+	if safeError=="permanent_delivery_failure" { attemptStatus="permanent_failed" }
 	tx,err:=s.pool.Begin(ctx)
 	if err!=nil{return err}
 	defer func(){ _ = tx.Rollback(ctx) }()
