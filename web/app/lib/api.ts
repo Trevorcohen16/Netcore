@@ -10,6 +10,8 @@ export type AlertRule = { id: string; name: string; metric: "device_unreachable"
 export type Incident = { id: string; site_id?: string; device_id?: string; title: string; description?: string; severity: string; status: "open" | "acknowledged" | "investigating" | "resolved"; assigned_user_id?: string; opened_at: string; acknowledged_at?: string; resolved_at?: string };
 export type IncidentEvent = { id: number; type: string; message?: string; actor_user_id?: string; created_at: string };
 export type NotificationPreferences = { in_app_enabled: boolean; minimum_severity: "info" | "warning" | "major" | "critical" };
+export type NotificationDeliveryAttempt = { id: string; outbox_id: string; event_type: string; attempt_number: number; worker_id: string; status: "started" | "delivered" | "retryable_failed" | "permanent_failed" | "exhausted" | "abandoned"; started_at: string; completed_at?: string; duration_ms?: number; error_code?: string };
+export type NotificationDeliveryHistory = { summary: { pending: number; processing: number; delivered: number; failed: number; oldest_pending_age_seconds: number }; attempts: NotificationDeliveryAttempt[]; count: number };
 export type InboxNotification = { id: string; event_type: string; payload: { incident_id?: string; title?: string; severity?: string; status?: string; site_id?: string; device_id?: string }; created_at: string; read_at?: string };
 
 type APIError = { message?: string; error?: string };
@@ -51,6 +53,7 @@ export const endpoints = {
   notificationPreferences: (org: string) => api<NotificationPreferences>(`/api/v1/organizations/${org}/notification-preferences`),
   updateNotificationPreferences: (org: string, preferences: NotificationPreferences) => api<NotificationPreferences>(`/api/v1/organizations/${org}/notification-preferences`, { method: "PUT", body: JSON.stringify(preferences) }),
   notifications: (org: string) => api<{ notifications: InboxNotification[]; count: number; unread_count: number }>(`/api/v1/organizations/${org}/notifications?limit=50`),
+  notificationDeliveries: (org: string) => api<NotificationDeliveryHistory>(`/api/v1/organizations/${org}/notification-deliveries?limit=50`),
   markNotificationRead: (org: string, id: string) => api<{ status: string }>(`/api/v1/organizations/${org}/notifications/${id}/read`, { method: "POST" }),
   markAllNotificationsRead: (org: string) => api<{ status: string; updated: number }>(`/api/v1/organizations/${org}/notifications/read-all`, { method: "POST" }),
   health: (org: string, device: string) => api<Health>(`/api/v1/organizations/${org}/devices/${device}/health`),
