@@ -146,6 +146,19 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 		t.Fatalf("cross-tenant device health must be concealed as 404: got %d, body=%s", crossTenantHealth.Code, crossTenantHealth.Body.String())
 	}
 
+	defaultPreferences := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/notification-preferences", orgA), "")
+	if defaultPreferences.Code != http.StatusOK { t.Fatalf("member should read notification preferences: got %d, body=%s", defaultPreferences.Code, defaultPreferences.Body.String()) }
+	var defaultPreferencePayload struct { EmailEnabled bool `json:"email_enabled"` }
+	if err := json.Unmarshal(defaultPreferences.Body.Bytes(), &defaultPreferencePayload); err != nil || defaultPreferencePayload.EmailEnabled {
+		t.Fatalf("email notifications should default to disabled: %+v err=%v", defaultPreferencePayload, err)
+	}
+	updatedPreferences := request(http.MethodPut, fmt.Sprintf("/api/v1/organizations/%s/notification-preferences", orgA), `{"in_app_enabled":true,"email_enabled":true,"minimum_severity":"major"}`)
+	if updatedPreferences.Code != http.StatusOK { t.Fatalf("member should opt into email notifications: got %d, body=%s", updatedPreferences.Code, updatedPreferences.Body.String()) }
+	var updatedPreferencePayload struct { EmailEnabled bool `json:"email_enabled"`; MinimumSeverity string `json:"minimum_severity"` }
+	if err := json.Unmarshal(updatedPreferences.Body.Bytes(), &updatedPreferencePayload); err != nil || !updatedPreferencePayload.EmailEnabled || updatedPreferencePayload.MinimumSeverity != "major" {
+		t.Fatalf("email preference update should persist: %+v err=%v", updatedPreferencePayload, err)
+	}
+
 	var incidentID, outboxID string
 	if err := pool.QueryRow(ctx, `INSERT INTO incidents (organization_id,title,severity,deduplication_key)
 		VALUES ($1,'Notification test incident','warning',$2) RETURNING id::text`, orgA, "delivery-test-"+suffix).Scan(&incidentID); err != nil {
