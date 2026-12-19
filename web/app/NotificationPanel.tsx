@@ -9,7 +9,7 @@ export default function NotificationPanel({ organizationID }: { organizationID: 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [preferences, setPreferences] = useState<NotificationPreferences>({ in_app_enabled: true, minimum_severity: "info" });
+  const [preferences, setPreferences] = useState<NotificationPreferences>({ in_app_enabled: true, email_enabled: false, minimum_severity: "info" });
   const [savingPreferences, setSavingPreferences] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -76,6 +76,7 @@ export default function NotificationPanel({ organizationID }: { organizationID: 
     <div className="panel-title"><div><h2>Your notifications</h2><p>{unread} unread · Updates automatically every 30 seconds</p></div><div className="notification-actions"><button className="secondary-button" onClick={() => void refresh()}>Refresh</button><button className="secondary-button" disabled={!unread || !!busy} onClick={() => void markAllRead()}>{busy === "all" ? "Updating…" : "Mark all read"}</button></div></div>
     <div className="notification-preferences">
       <label><input type="checkbox" checked={preferences.in_app_enabled} disabled={savingPreferences} onChange={(event) => void savePreferences({ ...preferences, in_app_enabled: event.target.checked })} /> In-app notifications</label>
+      <label><input type="checkbox" checked={preferences.email_enabled} disabled={savingPreferences} onChange={(event) => void savePreferences({ ...preferences, email_enabled: event.target.checked })} /> Email incident alerts</label>
       <label>Minimum severity <select value={preferences.minimum_severity} disabled={savingPreferences} onChange={(event) => void savePreferences({ ...preferences, minimum_severity: event.target.value as NotificationPreferences["minimum_severity"] })}><option value="info">Info and above</option><option value="warning">Warning and above</option><option value="major">Major and above</option><option value="critical">Critical only</option></select></label>
       {savingPreferences && <span>Saving…</span>}
     </div>
