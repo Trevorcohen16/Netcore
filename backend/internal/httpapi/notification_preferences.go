@@ -12,6 +12,7 @@ import (
 
 type notificationPreference struct {
     InAppEnabled bool `json:"in_app_enabled"`
+    EmailEnabled bool `json:"email_enabled"`
     MinimumSeverity string `json:"minimum_severity"`
 }
 
@@ -22,14 +23,14 @@ func (s *Server) getNotificationPreferences(w http.ResponseWriter, r *http.Reque
     if !ok { writeError(w,401,"unauthenticated","Sign in to continue."); return }
     ctx,cancel:=requestContext(r); defer cancel()
     var p notificationPreference
-    err:=s.db.QueryRow(ctx,`SELECT in_app_enabled,minimum_severity FROM notification_preferences
-        WHERE organization_id=$1 AND user_id=$2`,scope.ID,user.ID).Scan(&p.InAppEnabled,&p.MinimumSeverity)
+    err:=s.db.QueryRow(ctx,`SELECT in_app_enabled,email_enabled,minimum_severity FROM notification_preferences
+        WHERE organization_id=$1 AND user_id=$2`,scope.ID,user.ID).Scan(&p.InAppEnabled,&p.EmailEnabled,&p.MinimumSeverity)
     if err != nil {
         // No row means defaults; other database failures remain server errors.
         if !errors.Is(err, pgx.ErrNoRows) {
             writeError(w,500,"notification_preferences_load_failed","Notification preferences could not be loaded."); return
         }
-        p=notificationPreference{InAppEnabled:true,MinimumSeverity:"info"}
+        p=notificationPreference{InAppEnabled:true,EmailEnabled:false,MinimumSeverity:"info"}
     }
     writeJSON(w,200,p)
 }
@@ -52,11 +53,11 @@ func (s *Server) updateNotificationPreferences(w http.ResponseWriter, r *http.Re
     default: writeError(w,400,"invalid_minimum_severity","Minimum severity must be info, warning, major, or critical."); return
     }
     ctx,cancel:=requestContext(r); defer cancel()
-    _,err:=s.db.Exec(ctx,`INSERT INTO notification_preferences (organization_id,user_id,in_app_enabled,minimum_severity)
-        VALUES ($1,$2,$3,$4)
+    _,err:=s.db.Exec(ctx,`INSERT INTO notification_preferences (organization_id,user_id,in_app_enabled,email_enabled,minimum_severity)
+        VALUES ($1,$2,$3,$4,$5)
         ON CONFLICT (organization_id,user_id) DO UPDATE
-        SET in_app_enabled=EXCLUDED.in_app_enabled,minimum_severity=EXCLUDED.minimum_severity,updated_at=now()`,
-        scope.ID,user.ID,p.InAppEnabled,p.MinimumSeverity)
+        SET in_app_enabled=EXCLUDED.in_app_enabled,email_enabled=EXCLUDED.email_enabled,minimum_severity=EXCLUDED.minimum_severity,updated_at=now()`,
+        scope.ID,user.ID,p.InAppEnabled,p.EmailEnabled,p.MinimumSeverity)
     if err!=nil { writeError(w,500,"notification_preferences_update_failed","Notification preferences could not be saved."); return }
     writeJSON(w,200,p)
 }
