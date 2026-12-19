@@ -78,7 +78,7 @@ func validateWebhookURL(raw string) (*url.URL, error) {
 		return nil, PermanentError{Err: errors.New("scoped IP addresses are not allowed")}
 	}
 	u.Host = host
-	if port != "" { u.Host = net.JoinHostPort(host, port) }
+	if port != "" { u.Host = net.JoinHostPort(host, port) } else if ip, parseErr := netip.ParseAddr(host); parseErr == nil && ip.Is6() { u.Host = "[" + host + "]" }
 	return u, nil
 }
 
@@ -91,6 +91,7 @@ var blockedWebhookPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("172.16.0.0/12"),
 	netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
 	netip.MustParsePrefix("192.168.0.0/16"),
 	netip.MustParsePrefix("198.18.0.0/15"),
 	netip.MustParsePrefix("198.51.100.0/24"),
@@ -102,6 +103,8 @@ var blockedWebhookPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("fc00::/7"),
 	netip.MustParsePrefix("fe80::/10"),
 	netip.MustParsePrefix("ff00::/8"),
+	netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2002::/16"),
 	netip.MustParsePrefix("2001:db8::/32"),
 }
 
