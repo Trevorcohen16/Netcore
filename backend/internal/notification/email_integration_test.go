@@ -46,6 +46,17 @@ func TestPostgresEmailDispatcherHonorsOptInAndSeverity(t *testing.T) {
 		t.Fatalf("enable email preference: %v", err)
 	}
 
+var incidentID string
+	if err := pool.QueryRow(ctx, `INSERT INTO incidents(organization_id,title,severity,deduplication_key)
+		VALUES($1,'Email dispatcher incident','critical',$2) RETURNING id::text`,orgID,"email-dispatch-incident-"+suffix).Scan(&incidentID); err != nil {
+		t.Fatalf("create incident: %v",err)
+	}
+	var outboxID string
+	if err := pool.QueryRow(ctx, `INSERT INTO notification_outbox(organization_id,event_type,aggregate_id,payload,deduplication_key)
+		VALUES($1,'incident.created',$2,$3::jsonb,$4) RETURNING id::text`,orgID,incidentID,`{"title":"Core router unreachable","severity":"critical","status":"open"}`,"email-dispatch-outbox-"+suffix).Scan(&outboxID); err != nil {
+		t.Fatalf("create notification outbox event: %v",err)
+	}
+
 	sender := &recordingEmailSender{}
 	dispatcher, err := NewEmailDispatcher(pool, sender)
 	if err != nil { t.Fatalf("create email dispatcher: %v", err) }
@@ -55,7 +66,7 @@ func TestPostgresEmailDispatcherHonorsOptInAndSeverity(t *testing.T) {
 	if len(sender.messages) != 0 { t.Fatalf("warning event must not reach major-only recipient: %+v",sender.messages) }
 
 	payload, _ = json.Marshal(map[string]string{"title":"Core router unreachable","severity":"critical","status":"open"})
-	event.ID = "event-critical"
+	event.ID = outboxID
 	event.Payload = payload
 	if err := dispatcher.Dispatch(ctx,event); err != nil { t.Fatalf("dispatch critical event: %v", err) }
 	if len(sender.messages) != 1 { t.Fatalf("critical event should send one email, got %d",len(sender.messages)) }
