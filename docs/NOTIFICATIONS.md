@@ -109,3 +109,12 @@ The current SMTP adapter is a first provider implementation behind the provider-
 Migration `000011_notification_email_delivery_ledger` records successful delivery per organization, outbox event, and member. The email dispatcher skips recipients already recorded as delivered, so a later retry after another recipient failed does not resend to the successful recipients. It also passes a stable event-and-recipient idempotency key through the provider-neutral `EmailMessage` contract for providers that support idempotency.
 
 The SMTP adapter cannot guarantee exactly-once delivery: SMTP has no standard idempotency-key contract, and a process can fail after the server accepts a message but before the database records success. In that narrow failure window a duplicate remains possible. This is explicitly at-least-once delivery, not an exactly-once guarantee. PostgreSQL integration tests verify severity filtering, successful-recipient ledger writes, and ordinary retry deduplication; real SMTP delivery still requires staging credentials and provider testing.
+
+
+## Signed webhook transport foundation
+
+The notification package now includes an HTTPS webhook sender with HMAC-SHA256 signatures over the timestamp and exact JSON payload. Requests include a stable event ID, timestamp, signature version, and Netcore user agent; the sender bounds payload and response sizes, uses TLS 1.2+, applies a strict timeout, and refuses redirects.
+
+The destination policy requires HTTPS on port 443, rejects URL credentials/query/fragment, and blocks loopback, private, link-local, multicast, unspecified, carrier-grade NAT, documentation, benchmarking, and other reserved address ranges. DNS answers are checked before dispatch and resolved again inside the custom dialer; every returned address must be public, and the connection is made directly to a checked IP while preserving the original hostname for TLS verification. Mixed public/private DNS answers are rejected.
+
+This is a transport/security foundation only. Tenant-scoped endpoint management, encrypted-at-rest secret storage and key rotation, per-recipient webhook preferences, durable delivery ledger, API/UI, and PostgreSQL integration tests are not yet implemented. Do not expose webhook configuration as a production feature until those pieces and real deployment tests are complete.
