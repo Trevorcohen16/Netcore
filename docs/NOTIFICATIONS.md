@@ -14,10 +14,10 @@ Deliver incident notifications asynchronously without coupling monitoring ingest
 
 ## Data model
 
-- `notification_outbox`: tenant ID, event type, aggregate ID, JSON payload, status, attempts, available_at, lease owner/expiry, created_at, processed_at.
-- `notification_deliveries`: tenant ID, outbox ID, recipient/channel, status, attempt count, provider message ID, last error (sanitized), next_attempt_at, timestamps.
-- `notification_preferences`: tenant ID, user ID, channel, enabled flag, minimum severity, optional quiet hours/timezone.
-- `notification_endpoints`: tenant ID, endpoint type, destination, encrypted secret/configuration, enabled state, timestamps.
+- `notification_outbox`: tenant ID, event type, aggregate ID, JSON payload, status, attempts, available_at, lease owner/expiry, last/failed attempt timestamps, created_at, processed_at.
+- `notification_delivery_attempts`: tenant ID, outbox ID, attempt number, worker ID, lifecycle status, start/completion timestamps, duration, and sanitized error code. It never stores provider response bodies or secrets.
+- `notification_preferences`: tenant ID, user ID, in-app enabled flag, minimum severity.
+- Future `notification_endpoints` will hold tenant-scoped destinations and encrypted configuration for email/webhook adapters.
 
 Use composite tenant foreign keys for every tenant-owned relationship. Add indexes for due outbox work, delivery history by tenant/time, and active endpoints.
 
@@ -77,11 +77,20 @@ Run the worker from the backend module with `go run ./cmd/netcore-notifications`
 
 ## Current limitations
 
-- Worker and dispatcher unit coverage exists, but PostgreSQL concurrency, expired-lease recovery, and end-to-end inbox integration tests still need to be added.
+- Worker and dispatcher unit coverage exists. PostgreSQL concurrency, expired-lease recovery, and end-to-end inbox integration tests still need to be added.
 - The worker is a separate process and must be deployed as a background service alongside the API. The API does not start a hidden worker goroutine.
-- Notification preferences, email delivery, signed webhooks, delivery attempt history, and operational metrics remain future work.
+- Email delivery, signed webhooks, delivery attempt dashboards, and external metrics export remain future work.
 
 
 ## Per-user in-app preferences
 
 Each organization member can configure their own in-app notification delivery using `GET` and `PUT /api/v1/organizations/{organizationID}/notification-preferences`. Defaults are enabled with minimum severity `info`. Supported minimum severity values are `info`, `warning`, `major`, and `critical`; the inbox dispatcher filters each event against the recipient's preference before creating an inbox row. Preferences are scoped to both organization and authenticated user, and are removed when membership is removed. Email and webhook preferences are not yet available.
+
+
+## Delivery observability
+
+Migration `000009_notification_delivery_observability` adds a durable attempt ledger and queue timestamps. Each claim creates a `started` attempt in the same transaction that leases the outbox event. Success marks that attempt `delivered`; retryable and permanent failures become `retryable_failed` and `permanent_failed`. If a worker lease expires while an attempt is still active, the next claimant closes it as `abandoned` with the safe code `worker_lease_expired`.
+
+The authenticated organization-scoped endpoint `GET /api/v1/organizations/{organizationID}/notification-deliveries` returns queue counts (pending, processing, delivered, failed), the age of the oldest pending/processing event, and recent attempt records. The optional `limit` is bounded to 1–100. No provider secrets or raw provider error messages are exposed. Access follows the organization's `organization:read` permission.
+
+This is an operational API foundation, not yet a visual delivery dashboard or a complete metrics exporter. PostgreSQL integration tests still need to exercise actual worker claim/complete/retry/lease-expiry transitions.
