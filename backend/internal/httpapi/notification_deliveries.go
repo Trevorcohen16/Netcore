@@ -47,7 +47,7 @@ func (s *Server) notificationDeliveryHistory(w http.ResponseWriter, r *http.Requ
             count(*) FILTER (WHERE status='processing'),
             count(*) FILTER (WHERE status='delivered'),
             count(*) FILTER (WHERE status='failed'),
-            COALESCE(EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status IN ('pending','processing'))))::bigint, 0)
+            COALESCE(EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status='pending')))::bigint, 0)
         FROM notification_outbox
         WHERE organization_id=$1
     `, scope.ID).Scan(&pending, &processing, &delivered, &failed, &oldestPendingAge)
