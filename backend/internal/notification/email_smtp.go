@@ -17,6 +17,7 @@ type EmailMessage struct {
 	To      string
 	Subject string
 	Text    string
+	IdempotencyKey string
 }
 
 // EmailSender abstracts the external email provider.
