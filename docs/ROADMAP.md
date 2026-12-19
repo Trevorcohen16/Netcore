@@ -22,23 +22,26 @@ Features are complete only when tests, documentation, and safe failure behavior 
 - [ ] Inventory search, filters, and cursor pagination
 - [x] Collector protocol and threat model documented (implementation pending)
 - [x] Collector registration, one-time enrollment, hashed credentials, heartbeat authentication, replay protection, and revocation
-- [ ] Desired-state delivery and authenticated device telemetry
-- [ ] Basic operator web interface
+- [x] Desired-state delivery and authenticated device telemetry
+- [~] Basic operator web interface — authenticated Next.js shell, live site/device inventory, derived health, history, site/device creation, monitoring toggles, and collector list/create/rotate/revoke workflows are connected; other operational modules remain pending
 
 ## Milestone 2 — First collector
 - [x] Collector enrollment and revocation
 - [x] Credential rotation
-- [ ] ICMP availability and latency checks
-- [ ] Poll scheduling, timeouts, jitter, and concurrency limits
-- [ ] Authenticated telemetry ingestion
-- [ ] Online / degraded / unreachable / unknown states
+- [x] ICMP availability and latency checks
+- [x] Poll scheduling, timeouts, jitter, and concurrency limits
+- [x] Authenticated telemetry ingestion
+- [x] Derived online / degraded / unreachable / unknown health endpoint with stale-data handling and conservative thresholds
+- [x] Tenant-scoped device monitoring history API with availability, packet-loss, average latency, p95 latency, and bounded time-series buckets
 
 ## Milestone 3 — Incidents and notifications
-- [ ] Alert rules and deduplication
-- [ ] Incident acknowledge, assign, annotate, resolve
+- [x] Alert rules for unreachable devices, packet loss and latency with active-incident deduplication and recovery transitions
+- [x] Incident acknowledge, investigate, assign, annotate, resolve, and activity timeline
 - [ ] Maintenance windows
-- [ ] Email and webhook notifications
-- [ ] Incident timeline and audit history
+- [x] Durable notification outbox with transactional incident enqueue, leased Go worker, retry handling, idempotent in-app fan-out, tenant/user-scoped inbox API, per-user severity preferences, attempt ledger, tenant-scoped delivery history API, and PostgreSQL worker lifecycle integration tests
+- [~] Opt-in incident email delivery through a provider-neutral EmailSender interface and STARTTLS SMTP adapter; email preferences are exposed in the API and dashboard. Live SMTP provider testing and idempotent provider delivery remain pending.
+- [x] Incident timeline and audit history
+- [ ] SMS, Telegram and signed webhook notification delivery
 
 ## Milestone 4 — ISP/WISP visibility
 - [ ] SNMPv3 polling and traps
