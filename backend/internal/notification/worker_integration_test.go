@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"os"
 	"sync"
 	"testing"
@@ -128,5 +127,4 @@ func TestPostgresDeliveryAttemptLifecycle(t *testing.T) {
 		if err := store.Complete(ctx,eventID,"replacement-worker-"+suffix); err != nil { t.Fatalf("complete recovered event: %v",err) }
 	})
 
-	_ = fmt.Sprintf("%s", suffix)
 }
