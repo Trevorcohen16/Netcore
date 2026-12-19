@@ -224,7 +224,7 @@ func (s pgStore) Complete(ctx context.Context, id, owner string) error {
 	if err != nil { return err }
 	tag, err := tx.Exec(ctx,`UPDATE notification_delivery_attempts
 		SET status='delivered',completed_at=now(),
-		    duration_ms=GREATEST(0,EXTRACT(EPOCH FROM (now()-started_at))::bigint * 1000),error_code=NULL
+		    duration_ms=GREATEST(0,(EXTRACT(EPOCH FROM (now()-started_at))*1000)::bigint),error_code=NULL
 		WHERE organization_id=$1 AND outbox_id=$2 AND attempt_number=$3 AND status='started'`,organizationID,id,attempt)
 	if err != nil { return err }
 	if tag.RowsAffected()!=1 { return fmt.Errorf("notification attempt record missing for event %s",id) }
