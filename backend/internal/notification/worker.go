@@ -249,7 +249,7 @@ func (s pgStore) Retry(ctx context.Context, id, owner string, next time.Time, sa
 	if err!=nil { if errors.Is(err,pgx.ErrNoRows){return pgx.ErrNoRows}; return err }
 	tag,err:=tx.Exec(ctx,`UPDATE notification_delivery_attempts
 		SET status=$1,completed_at=now(),
-		    duration_ms=GREATEST(0,EXTRACT(EPOCH FROM (now()-started_at))::bigint * 1000),error_code=$2
+		    duration_ms=GREATEST(0,(EXTRACT(EPOCH FROM (now()-started_at))*1000)::bigint),error_code=$2
 		WHERE organization_id=$3 AND outbox_id=$4 AND attempt_number=$5 AND status='started'`,
 		attemptStatus,safeError,organizationID,id,attempt)
 	if err!=nil{return err}
