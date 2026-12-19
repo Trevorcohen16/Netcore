@@ -8,7 +8,7 @@ CREATE TABLE notification_delivery_attempts (
     outbox_id UUID NOT NULL,
     attempt_number INTEGER NOT NULL CHECK (attempt_number > 0),
     worker_id TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('started','delivered','retryable_failed','permanent_failed','abandoned')),
+    status TEXT NOT NULL CHECK (status IN ('started','delivered','retryable_failed','permanent_failed','exhausted','abandoned')),
     started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     completed_at TIMESTAMPTZ,
     duration_ms BIGINT CHECK (duration_ms IS NULL OR duration_ms >= 0),
