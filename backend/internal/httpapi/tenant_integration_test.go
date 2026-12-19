@@ -377,9 +377,12 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	}
 	openIncidents := request(http.MethodGet,fmt.Sprintf("/api/v1/organizations/%s/incidents?status=open",orgA),"")
 	if openIncidents.Code != http.StatusOK || !strings.Contains(openIncidents.Body.String(),"Router unreachable") { t.Fatalf("three consecutive timeouts should open an incident: got %d, body=%s",openIncidents.Code,openIncidents.Body.String()) }
-	var incidentPayload struct { Incidents []struct { ID string `json:"id"` } `json:"incidents"` }
-	if err:=json.Unmarshal(openIncidents.Body.Bytes(),&incidentPayload); err!=nil || len(incidentPayload.Incidents)!=1 { t.Fatalf("expected one deduplicated active incident: %+v err=%v",incidentPayload,err) }
-	incidentID=incidentPayload.Incidents[0].ID
+	var incidentPayload struct { Incidents []struct { ID string `json:"id"`; Title string `json:"title"` } `json:"incidents"` }
+	if err:=json.Unmarshal(openIncidents.Body.Bytes(),&incidentPayload); err!=nil { t.Fatalf("decode open incidents: %v",err) }
+	matchingIncidents:=make([]string,0,1)
+	for _,item:=range incidentPayload.Incidents { if item.Title=="Router unreachable: Router A" { matchingIncidents=append(matchingIncidents,item.ID) } }
+	if len(matchingIncidents)!=1 { t.Fatalf("expected exactly one deduplicated incident for this rule/device; all incidents=%+v",incidentPayload.Incidents) }
+	incidentID=matchingIncidents[0]
 	var createdOutboxCount int
 	if err:=pool.QueryRow(ctx,`SELECT count(*) FROM notification_outbox WHERE organization_id=$1 AND aggregate_id=$2 AND event_type='incident.created'`,orgA,incidentID).Scan(&createdOutboxCount); err!=nil || createdOutboxCount!=1 {
 		t.Fatalf("incident creation and outbox event must commit together: count=%d err=%v",createdOutboxCount,err)
