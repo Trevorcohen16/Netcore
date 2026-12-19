@@ -102,14 +102,11 @@ func (d *EmailDispatcher) Dispatch(ctx context.Context, event Event) error {
 }
 
 func (d *EmailDispatcher) recordRecipientOutcome(ctx context.Context, event Event, userID, status, errorCode string) error {
-	var deliveredAt any
-	if status == "delivered" { deliveredAt = "now()" }
 	_, err := d.pool.Exec(ctx, `INSERT INTO notification_email_deliveries
 		(organization_id,outbox_id,user_id,status,error_code,delivered_at)
 		VALUES($1,$2,$3,$4,NULLIF($5,''),CASE WHEN $4='delivered' THEN now() ELSE NULL END)
 		ON CONFLICT (organization_id,outbox_id,user_id)
 		DO UPDATE SET status=EXCLUDED.status,error_code=EXCLUDED.error_code,delivered_at=EXCLUDED.delivered_at`,
 		event.OrganizationID, event.ID, userID, status, errorCode)
-	_ = deliveredAt
 	return err
 }
