@@ -63,4 +63,11 @@ func TestPostgresEmailDispatcherHonorsOptInAndSeverity(t *testing.T) {
 	if message.To != "email-"+suffix+"@example.invalid" || message.Subject == "" || message.Text == "" {
 		t.Fatalf("email message is missing expected fields: %+v",message)
 	}
+
+	// A retried outbox event must not resend to recipients already recorded as delivered.
+	if err := dispatcher.Dispatch(ctx,event); err != nil { t.Fatalf("repeat successful dispatch: %v",err) }
+	if len(sender.messages) != 1 { t.Fatalf("successful recipient should not receive duplicate on retry; got %d messages",len(sender.messages)) }
+	if sender.messages[0].IdempotencyKey != "netcore-email:"+event.ID+":"+userID {
+		t.Fatalf("stable provider idempotency key missing: %q",sender.messages[0].IdempotencyKey)
+	}
 }
