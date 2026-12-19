@@ -146,9 +146,35 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 		t.Fatalf("cross-tenant device health must be concealed as 404: got %d, body=%s", crossTenantHealth.Code, crossTenantHealth.Body.String())
 	}
 
+	var incidentID, outboxID string
+	if err := pool.QueryRow(ctx, `INSERT INTO incidents (organization_id,title,severity,deduplication_key)
+		VALUES ($1,'Notification test incident','warning',$2) RETURNING id::text`, orgA, "delivery-test-"+suffix).Scan(&incidentID); err != nil {
+		t.Fatalf("create notification test incident: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO notification_outbox
+		(organization_id,event_type,aggregate_id,payload,deduplication_key,status,attempts,processed_at)
+		VALUES ($1,'incident.created',$2,'{}'::jsonb,$3,'delivered',1,now()) RETURNING id::text`,
+		orgA, incidentID, "delivery-test-"+suffix).Scan(&outboxID); err != nil {
+		t.Fatalf("create notification outbox event: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO notification_delivery_attempts
+		(organization_id,outbox_id,attempt_number,worker_id,status,completed_at,duration_ms)
+		VALUES ($1,$2,1,'integration-test-worker','delivered',now(),125)`, orgA, outboxID); err != nil {
+		t.Fatalf("create notification delivery attempt: %v", err)
+	}
 	ownDeliveryHistory := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/notification-deliveries", orgA), "")
 	if ownDeliveryHistory.Code != http.StatusOK {
 		t.Fatalf("member should read own organization's notification delivery history: got %d, body=%s", ownDeliveryHistory.Code, ownDeliveryHistory.Body.String())
+	}
+	var deliveryPayload struct {
+		Count int `json:"count"`
+		Summary struct { Delivered int64 `json:"delivered"` } `json:"summary"`
+	}
+	if err := json.Unmarshal(ownDeliveryHistory.Body.Bytes(), &deliveryPayload); err != nil {
+		t.Fatalf("decode notification delivery history: %v", err)
+	}
+	if deliveryPayload.Count != 1 || deliveryPayload.Summary.Delivered != 1 {
+		t.Fatalf("delivery history should include the seeded delivered attempt: %+v", deliveryPayload)
 	}
 	crossTenantDeliveryHistory := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/notification-deliveries", orgB), "")
 	if crossTenantDeliveryHistory.Code != http.StatusNotFound {
