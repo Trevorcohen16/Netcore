@@ -44,7 +44,7 @@ func (d *EmailDispatcher) Dispatch(ctx context.Context, event Event) error {
 	payload.Title = strings.TrimSpace(payload.Title)
 	if payload.Title == "" || len(payload.Title) > 300 { return PermanentError{Err: errors.New("invalid incident title")} }
 
-	rows, err := d.pool.Query(ctx, `SELECT u.email
+	rows, err := d.pool.Query(ctx, `SELECT m.user_id::text,u.email
 		FROM organization_memberships m
 		JOIN users u ON u.id=m.user_id
 		JOIN notification_preferences p ON p.organization_id=m.organization_id AND p.user_id=m.user_id
@@ -54,11 +54,12 @@ func (d *EmailDispatcher) Dispatch(ctx context.Context, event Event) error {
 		ORDER BY u.email`, event.OrganizationID, payload.Severity)
 	if err != nil { return fmt.Errorf("load email notification recipients: %w", err) }
 	defer rows.Close()
-	recipients := make([]string, 0)
+	type recipient struct { userID string; address string }
+	recipients := make([]recipient, 0)
 	for rows.Next() {
-		var address string
-		if err := rows.Scan(&address); err != nil { return fmt.Errorf("read email recipient: %w", err) }
-		recipients = append(recipients, address)
+		var item recipient
+		if err := rows.Scan(&item.userID, &item.address); err != nil { return fmt.Errorf("read email recipient: %w", err) }
+		recipients = append(recipients, item)
 	}
 	if err := rows.Err(); err != nil { return fmt.Errorf("read email recipients: %w", err) }
 
@@ -68,10 +69,25 @@ func (d *EmailDispatcher) Dispatch(ctx context.Context, event Event) error {
 	body := fmt.Sprintf("%s\n\nIncident: %s\nSeverity: %s\nStatus: %s\nOrganization event: %s\n\nOpen Netcore to review the incident and its timeline.\n",
 		action, payload.Title, payload.Severity, payload.Status, event.ID)
 	for _, recipient := range recipients {
-		if err := d.sender.Send(ctx, EmailMessage{To: recipient, Subject: subject, Text: body}); err != nil {
+		var alreadyDelivered bool
+		err := d.pool.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM notification_email_deliveries
+			WHERE organization_id=$1 AND outbox_id=$2 AND user_id=$3 AND status='delivered'
+		)`, event.OrganizationID, event.ID, recipient.userID).Scan(&alreadyDelivered)
+		if err != nil { return fmt.Errorf("check prior email delivery: %w", err) }
+		if alreadyDelivered { continue }
+		idempotencyKey := "netcore-email:" + event.ID + ":" + recipient.userID
+		if err := d.sender.Send(ctx, EmailMessage{To: recipient.address, Subject: subject, Text: body, IdempotencyKey: idempotencyKey}); err != nil {
 			// Do not include the recipient address or provider response in persisted errors.
 			return fmt.Errorf("send incident email: %w", err)
 		}
+		_, err = d.pool.Exec(ctx, `INSERT INTO notification_email_deliveries
+			(organization_id,outbox_id,user_id,status)
+			VALUES($1,$2,$3,'delivered')
+			ON CONFLICT (organization_id,outbox_id,user_id)
+			DO UPDATE SET status='delivered',delivered_at=now()`,
+			event.OrganizationID,event.ID,recipient.userID)
+		if err != nil { return fmt.Errorf("record email delivery: %w", err) }
 	}
 	return nil
 }
