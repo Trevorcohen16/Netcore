@@ -145,6 +145,19 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	if crossTenantHealth.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant device health must be concealed as 404: got %d, body=%s", crossTenantHealth.Code, crossTenantHealth.Body.String())
 	}
+
+	ownDeliveryHistory := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/notification-deliveries", orgA), "")
+	if ownDeliveryHistory.Code != http.StatusOK {
+		t.Fatalf("member should read own organization's notification delivery history: got %d, body=%s", ownDeliveryHistory.Code, ownDeliveryHistory.Body.String())
+	}
+	crossTenantDeliveryHistory := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/notification-deliveries", orgB), "")
+	if crossTenantDeliveryHistory.Code != http.StatusNotFound {
+		t.Fatalf("cross-tenant notification delivery history must be concealed as 404: got %d, body=%s", crossTenantDeliveryHistory.Code, crossTenantDeliveryHistory.Body.String())
+	}
+	invalidDeliveryLimit := request(http.MethodGet, fmt.Sprintf("/api/v1/organizations/%s/notification-deliveries?limit=1000", orgA), "")
+	if invalidDeliveryLimit.Code != http.StatusBadRequest {
+		t.Fatalf("invalid delivery history limit must be rejected: got %d, body=%s", invalidDeliveryLimit.Code, invalidDeliveryLimit.Body.String())
+	}
 	createdDevice := request(http.MethodPost, fmt.Sprintf("/api/v1/organizations/%s/devices", orgA), fmt.Sprintf("{\"site_id\":\"%s\",\"name\":\"Access Switch\",\"management_address\":\"192.0.2.20\",\"device_type\":\"switch\"}", siteA))
 	if createdDevice.Code != http.StatusCreated {
 		t.Fatalf("member should create a device at own site: got %d, body=%s", createdDevice.Code, createdDevice.Body.String())
