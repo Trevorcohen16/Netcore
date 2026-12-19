@@ -8,7 +8,7 @@ Deliver incident notifications asynchronously without coupling monitoring ingest
 
 1. Incident evaluation creates or updates an incident and inserts a notification outbox row in the same PostgreSQL transaction.
 2. A separate worker claims due rows using `FOR UPDATE SKIP LOCKED` and a bounded lease.
-3. The worker resolves organization and user notification preferences, then dispatches to configured channels.
+3. The worker resolves organization and user notification preferences, then dispatches to configured channels. Email delivery is opt-in per member and severity-filtered.
 4. Each delivery attempt is recorded. Transient failures are retried with exponential backoff and jitter; permanent failures are marked failed.
 5. Operators can inspect delivery status and attempt history without exposing provider credentials.
 
@@ -16,7 +16,8 @@ Deliver incident notifications asynchronously without coupling monitoring ingest
 
 - `notification_outbox`: tenant ID, event type, aggregate ID, JSON payload, status, attempts, available_at, lease owner/expiry, last/failed attempt timestamps, created_at, processed_at.
 - `notification_delivery_attempts`: tenant ID, outbox ID, attempt number, worker ID, lifecycle status, start/completion timestamps, duration, and sanitized error code. It never stores provider response bodies or secrets.
-- `notification_preferences`: tenant ID, user ID, in-app enabled flag, minimum severity.
+- `notification_preferences`: tenant ID, user ID, in-app and email enabled flags, minimum severity.
+- `notification_email_deliveries`: tenant, outbox event, recipient membership, and successful email delivery timestamp. A unique key prevents already-recorded recipients from being resent on ordinary outbox retries.
 - Future `notification_endpoints` will hold tenant-scoped destinations and encrypted configuration for email/webhook adapters.
 
 Use composite tenant foreign keys for every tenant-owned relationship. Add indexes for due outbox work, delivery history by tenant/time, and active endpoints.
@@ -73,13 +74,13 @@ The Go worker package at `backend/internal/notification` implements bounded batc
 - `notification_inbox` stores each user's notification with read state. The API exposes list, unread filtering/count, mark-one-read, and mark-all-read routes under the organization scope.
 - Every inbox query is scoped by organization and authenticated user. Members cannot read or update another member's inbox.
 
-Run the worker from the backend module with `go run ./cmd/netcore-notifications`. The API and worker can both apply migrations safely through the migration runner's database lock. The current dispatcher is in-app only; email and webhook providers are not yet connected.
+Run the worker from the backend module with `go run ./cmd/netcore-notifications`. The API and worker can both apply migrations safely through the migration runner's database lock. The worker now composes in-app delivery with optional SMTP email delivery. SMTP is disabled unless its environment configuration is present; signed webhooks remain unimplemented.
 
 ## Current limitations
 
 - Worker and dispatcher unit coverage exists. PostgreSQL worker lifecycle tests cover concurrent claims, completion, retryable/permanent failure, and lease recovery; end-to-end inbox delivery and crash-after-provider-acceptance tests remain outstanding.
 - The worker is a separate process and must be deployed as a background service alongside the API. The API does not start a hidden worker goroutine.
-- Email delivery, signed webhooks, delivery attempt dashboards, and external metrics export remain future work.
+- Signed webhooks, external metrics export, and stronger provider-level exactly-once/idempotency guarantees remain future work.
 
 
 ## Per-user in-app preferences
@@ -101,3 +102,10 @@ The notification worker supports an optional SMTP transport. Configure NETCORE_S
 Email is opt-in per member through the notification preferences API and the Notifications settings panel. The default is disabled. The email dispatcher sends only incident-created and incident-recovered messages, respects each recipient's minimum-severity preference, and uses plain text rather than rendering untrusted event content as HTML. Provider response bodies and recipient addresses are not persisted in delivery error records.
 
 The current SMTP adapter is a first provider implementation behind the provider-neutral EmailSender interface. Delivery is at-least-once: if an SMTP server accepts a message but the worker loses the acknowledgement, a retry may produce a duplicate. A future provider adapter with idempotency support and a channel-specific delivery ledger should reduce that ambiguity before high-volume production use. Configure SPF, DKIM, and DMARC for the sender domain before enabling production email.
+
+
+## Email recipient retry protection
+
+Migration `000011_notification_email_delivery_ledger` records successful delivery per organization, outbox event, and member. The email dispatcher skips recipients already recorded as delivered, so a later retry after another recipient failed does not resend to the successful recipients. It also passes a stable event-and-recipient idempotency key through the provider-neutral `EmailMessage` contract for providers that support idempotency.
+
+The SMTP adapter cannot guarantee exactly-once delivery: SMTP has no standard idempotency-key contract, and a process can fail after the server accepts a message but before the database records success. In that narrow failure window a duplicate remains possible. This is explicitly at-least-once delivery, not an exactly-once guarantee. PostgreSQL integration tests verify severity filtering, successful-recipient ledger writes, and ordinary retry deduplication; real SMTP delivery still requires staging credentials and provider testing.
