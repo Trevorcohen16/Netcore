@@ -380,7 +380,7 @@ func TestTenantIsolationAgainstPostgres(t *testing.T) {
 	var incidentPayload struct { Incidents []struct { ID string `json:"id"`; Title string `json:"title"` } `json:"incidents"` }
 	if err:=json.Unmarshal(openIncidents.Body.Bytes(),&incidentPayload); err!=nil { t.Fatalf("decode open incidents: %v",err) }
 	matchingIncidents:=make([]string,0,1)
-	for _,item:=range incidentPayload.Incidents { if item.Title=="Router unreachable: Router A" { matchingIncidents=append(matchingIncidents,item.ID) } }
+	for _,item:=range incidentPayload.Incidents { if item.Title=="Router unreachable: Collector Test Router" { matchingIncidents=append(matchingIncidents,item.ID) } }
 	if len(matchingIncidents)!=1 { t.Fatalf("expected exactly one deduplicated incident for this rule/device; all incidents=%+v",incidentPayload.Incidents) }
 	incidentID=matchingIncidents[0]
 	var createdOutboxCount int
