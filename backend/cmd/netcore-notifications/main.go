@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+    "strings"
 	"syscall"
 	"time"
 
@@ -31,8 +32,24 @@ func main() {
 	}
 	cancelMigrations()
 
-	dispatcher,err:=notification.NewInboxDispatcher(pool)
+	inboxDispatcher,err:=notification.NewInboxDispatcher(pool)
 	if err!=nil { logger.Error("notification dispatcher initialization failed","error",err); os.Exit(1) }
+	dispatchers:=[]notification.Dispatcher{inboxDispatcher}
+	smtpHost:=strings.TrimSpace(os.Getenv("NETCORE_SMTP_HOST"))
+	if smtpHost!="" {
+		sender,configErr:=notification.NewSMTPSender(notification.SMTPConfig{
+			Host:smtpHost,Port:os.Getenv("NETCORE_SMTP_PORT"),Username:os.Getenv("NETCORE_SMTP_USERNAME"),
+			Password:os.Getenv("NETCORE_SMTP_PASSWORD"),From:os.Getenv("NETCORE_SMTP_FROM"),
+		})
+		if configErr!=nil { logger.Error("SMTP configuration is invalid","error",configErr); os.Exit(1) }
+		emailDispatcher,dispatchErr:=notification.NewEmailDispatcher(pool,sender)
+		if dispatchErr!=nil { logger.Error("email dispatcher initialization failed","error",dispatchErr); os.Exit(1) }
+		dispatchers=append(dispatchers,emailDispatcher)
+		logger.Info("notification email delivery enabled")
+	} else {
+		logger.Info("notification email delivery disabled; NETCORE_SMTP_HOST is not configured")
+	}
+	dispatcher:=notification.CompositeDispatcher{Dispatchers:dispatchers}
 	hostname,_:=os.Hostname()
 	workerID:=hostname+"-"+time.Now().UTC().Format("20060102T150405")+"-"+strconv.Itoa(os.Getpid())
 	worker,err:=notification.New(pool,dispatcher,notification.Options{WorkerID:workerID,Logger:logger})
