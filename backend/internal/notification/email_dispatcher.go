@@ -69,25 +69,47 @@ func (d *EmailDispatcher) Dispatch(ctx context.Context, event Event) error {
 	body := fmt.Sprintf("%s\n\nIncident: %s\nSeverity: %s\nStatus: %s\nOrganization event: %s\n\nOpen Netcore to review the incident and its timeline.\n",
 		action, payload.Title, payload.Severity, payload.Status, event.ID)
 	for _, recipient := range recipients {
-		var alreadyDelivered bool
+		var alreadyFinal bool
 		err := d.pool.QueryRow(ctx, `SELECT EXISTS (
 			SELECT 1 FROM notification_email_deliveries
-			WHERE organization_id=$1 AND outbox_id=$2 AND user_id=$3 AND status='delivered'
-		)`, event.OrganizationID, event.ID, recipient.userID).Scan(&alreadyDelivered)
+			WHERE organization_id=$1 AND outbox_id=$2 AND user_id=$3
+			  AND status IN ('delivered','permanent_failed')
+		)`, event.OrganizationID, event.ID, recipient.userID).Scan(&alreadyFinal)
 		if err != nil { return fmt.Errorf("check prior email delivery: %w", err) }
-		if alreadyDelivered { continue }
+		if alreadyFinal { continue }
+
 		idempotencyKey := "netcore-email:" + event.ID + ":" + recipient.userID
-		if err := d.sender.Send(ctx, EmailMessage{To: recipient.address, Subject: subject, Text: body, IdempotencyKey: idempotencyKey}); err != nil {
-			// Do not include the recipient address or provider response in persisted errors.
-			return fmt.Errorf("send incident email: %w", err)
+		sendErr := d.sender.Send(ctx, EmailMessage{To: recipient.address, Subject: subject, Text: body, IdempotencyKey: idempotencyKey})
+		if sendErr != nil {
+			var permanent PermanentError
+			var permanentPtr *PermanentError
+			if errors.As(sendErr, &permanent) || errors.As(sendErr, &permanentPtr) {
+				errorCode := "recipient_rejected"
+				if strings.Contains(sendErr.Error(), "invalid recipient") { errorCode = "invalid_recipient" }
+				if err := d.recordRecipientOutcome(ctx, event, recipient.userID, "permanent_failed", errorCode); err != nil {
+					return fmt.Errorf("record permanent email failure: %w", err)
+				}
+				continue
+			}
+			// A transient transport error retries the event; already-final recipients are skipped next time.
+			return fmt.Errorf("send incident email: %w", sendErr)
 		}
-		_, err = d.pool.Exec(ctx, `INSERT INTO notification_email_deliveries
-			(organization_id,outbox_id,user_id,status)
-			VALUES($1,$2,$3,'delivered')
-			ON CONFLICT (organization_id,outbox_id,user_id)
-			DO UPDATE SET status='delivered',delivered_at=now()`,
-			event.OrganizationID,event.ID,recipient.userID)
-		if err != nil { return fmt.Errorf("record email delivery: %w", err) }
+		if err := d.recordRecipientOutcome(ctx, event, recipient.userID, "delivered", ""); err != nil {
+			return fmt.Errorf("record email delivery: %w", err)
+		}
 	}
 	return nil
+}
+
+func (d *EmailDispatcher) recordRecipientOutcome(ctx context.Context, event Event, userID, status, errorCode string) error {
+	var deliveredAt any
+	if status == "delivered" { deliveredAt = "now()" }
+	_, err := d.pool.Exec(ctx, `INSERT INTO notification_email_deliveries
+		(organization_id,outbox_id,user_id,status,error_code,delivered_at)
+		VALUES($1,$2,$3,$4,NULLIF($5,''),CASE WHEN $4='delivered' THEN now() ELSE NULL END)
+		ON CONFLICT (organization_id,outbox_id,user_id)
+		DO UPDATE SET status=EXCLUDED.status,error_code=EXCLUDED.error_code,delivered_at=EXCLUDED.delivered_at`,
+		event.OrganizationID, event.ID, userID, status, errorCode)
+	_ = deliveredAt
+	return err
 }
