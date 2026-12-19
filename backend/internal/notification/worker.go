@@ -177,7 +177,7 @@ func (s pgStore) Claim(ctx context.Context, owner string, limit int, lease time.
 	), abandoned AS (
 		UPDATE notification_delivery_attempts a
 		SET status='abandoned', completed_at=now(),
-		    duration_ms=GREATEST(0, EXTRACT(EPOCH FROM (now()-a.started_at))::bigint * 1000),
+		    duration_ms=GREATEST(0, (EXTRACT(EPOCH FROM (now()-a.started_at)) * 1000)::bigint),
 		    error_code='worker_lease_expired'
 		FROM due
 		WHERE due.status='processing' AND a.organization_id=due.organization_id
