@@ -138,3 +138,15 @@ Webhook management is restricted to organization owners. Configure `NETCORE_WEBH
 - `POST /api/v1/organizations/{organizationID}/webhooks/{endpointID}/revoke` disables the endpoint, clears its encrypted secret, and terminally closes pending deliveries.
 
 Creation currently permits only `incident.created` and `incident.recovered`. The URL validator rejects non-HTTPS URLs, non-443 ports, URL credentials, query strings, fragments, and local hostnames; the sender repeats public-address resolution and connection-time checks. The encryption key ID is stored with each endpoint, but multi-key decryption/key rotation is not implemented yet: keep the configured key stable until a keyring migration is delivered. Webhook dispatch is not yet connected to the notification worker, so endpoint CRUD does not imply events are being sent.
+
+### Webhook management integration coverage
+
+The HTTP API PostgreSQL integration suite covers the owner-only endpoint lifecycle:
+- create returns a one-time signing secret with `Cache-Control: no-store`;
+- stored credentials are encrypted with AES-256-GCM and bound to organization and endpoint IDs;
+- list responses never expose signing secrets;
+- administrators without owner permission are denied, and cross-tenant access is concealed;
+- rotation replaces the previous encrypted secret;
+- revocation disables the endpoint, clears its encrypted secret, and records an audit event.
+
+These tests run as part of `go test ./...` when `NETCORE_TEST_DATABASE_URL` points to a disposable PostgreSQL database. They do not yet validate outbound webhook delivery; the worker is still not connected to the webhook delivery ledger.
