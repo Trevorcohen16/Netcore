@@ -25,7 +25,7 @@ func (s *Server) webhookEncryptionReady(w http.ResponseWriter) bool {
 func validateWebhookEvents(events []string)([]string,error){
  if len(events)==0 { return []string{"incident.created","incident.recovered"},nil }
  if len(events)>2 { return nil,errors.New("only incident.created and incident.recovered events are supported") }
- seen:=map[string]bool{}; for _,e:=range events { e=strings.TrimSpace(e); if (e!="incident.created"&&e!="incident.recovered")||seen[e] { return nil,errors.New("events must be unique incident.created or incident.recovered values") }; seen[e]=true }; return events,nil
+ normalized:=make([]string,0,len(events)); seen:=map[string]bool{}; for _,e:=range events { e=strings.TrimSpace(e); if (e!="incident.created"&&e!="incident.recovered")||seen[e] { return nil,errors.New("events must be unique incident.created or incident.recovered values") }; seen[e]=true; normalized=append(normalized,e) }; return normalized,nil
 }
 func (s *Server) listWebhookEndpoints(w http.ResponseWriter,r *http.Request){
  scope,ok:=organizationFromContext(r.Context()); if !ok { writeError(w,500,"organization_scope_missing","Organization access could not be verified."); return }
