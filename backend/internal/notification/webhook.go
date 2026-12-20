@@ -59,6 +59,7 @@ func NewWebhookSender(resolver IPResolver) *WebhookSender {
 }
 
 func ValidateWebhookURL(raw string) (*url.URL, error) {
+
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil { return nil, PermanentError{Err: errors.New("invalid webhook URL")} }
 	if u.Scheme != "https" || u.Host == "" || u.User != nil || u.Opaque != "" ||
@@ -81,6 +82,9 @@ func ValidateWebhookURL(raw string) (*url.URL, error) {
 	if port != "" { u.Host = net.JoinHostPort(host, port) } else if ip, parseErr := netip.ParseAddr(host); parseErr == nil && ip.Is6() { u.Host = "[" + host + "]" }
 	return u, nil
 }
+
+// validateWebhookURL remains as an internal compatibility wrapper for package tests.
+func validateWebhookURL(raw string) (*url.URL, error) { return ValidateWebhookURL(raw) }
 
 var blockedWebhookPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
