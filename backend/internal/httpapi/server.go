@@ -7,17 +7,20 @@ import (
 	"os"
 	"time"
 
+	"github.com/Trevorcohen16/Netcore/backend/internal/notification"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Server struct { db *pgxpool.Pool; cookieSecure bool }
+type Server struct { db *pgxpool.Pool; cookieSecure bool; webhookCipher *notification.SecretCipher; webhookKeyID string }
 
 func New(db *pgxpool.Pool) http.Handler {
 	return NewWithCookieSecure(db, os.Getenv("NETCORE_ENV") == "production")
 }
 
 func NewWithCookieSecure(db *pgxpool.Pool, cookieSecure bool) http.Handler {
-	s := &Server{db: db, cookieSecure: cookieSecure}
+	s := &Server{db: db, cookieSecure: cookieSecure, webhookKeyID: os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEY_ID")}
+	if s.webhookKeyID == "" { s.webhookKeyID = "primary" }
+	if key := os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEY"); key != "" { s.webhookCipher, _ = notification.NewSecretCipher(key) }
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /readyz", s.ready)
@@ -42,6 +45,10 @@ func NewWithCookieSecure(db *pgxpool.Pool, cookieSecure bool) http.Handler {
 	mux.Handle("POST /api/v1/organizations/{organizationID}/collectors", s.requireOrganizationPermission(permissionCollectorsManage, http.HandlerFunc(s.createCollector)))
 	mux.Handle("POST /api/v1/organizations/{organizationID}/collectors/{collectorID}/rotate", s.requireOrganizationPermission(permissionCollectorsManage, http.HandlerFunc(s.rotateCollector)))
 	mux.Handle("POST /api/v1/organizations/{organizationID}/collectors/{collectorID}/revoke", s.requireOrganizationPermission(permissionCollectorsManage, http.HandlerFunc(s.revokeCollector)))
+	mux.Handle("GET /api/v1/organizations/{organizationID}/webhooks", s.requireOrganizationPermission(permissionOrganizationManage, http.HandlerFunc(s.listWebhookEndpoints)))
+	mux.Handle("POST /api/v1/organizations/{organizationID}/webhooks", s.requireOrganizationPermission(permissionOrganizationManage, http.HandlerFunc(s.createWebhookEndpoint)))
+	mux.Handle("POST /api/v1/organizations/{organizationID}/webhooks/{endpointID}/rotate-secret", s.requireOrganizationPermission(permissionOrganizationManage, http.HandlerFunc(s.rotateWebhookSecret)))
+	mux.Handle("POST /api/v1/organizations/{organizationID}/webhooks/{endpointID}/revoke", s.requireOrganizationPermission(permissionOrganizationManage, http.HandlerFunc(s.revokeWebhookEndpoint)))
 	mux.Handle("GET /api/v1/organizations/{organizationID}/alert-rules", s.requireOrganizationPermission(permissionOrganizationRead, http.HandlerFunc(s.listAlertRules)))
 	mux.Handle("POST /api/v1/organizations/{organizationID}/alert-rules", s.requireOrganizationPermission(permissionOperationsWrite, http.HandlerFunc(s.createAlertRule)))
 	mux.Handle("PATCH /api/v1/organizations/{organizationID}/alert-rules/{ruleID}", s.requireOrganizationPermission(permissionOperationsWrite, http.HandlerFunc(s.updateAlertRule)))
