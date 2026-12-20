@@ -165,7 +165,9 @@ func (s *WebhookSender) Send(ctx context.Context, endpoint, secret, eventID stri
 
 	timestamp := strconv.FormatInt(time.Now().UTC().Unix(), 10)
 	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = mac.Write([]byte(timestamp + "."))
+	// Bind the stable event ID as well as the timestamp and exact payload so
+	// an intermediary cannot substitute the event identifier independently.
+	_, _ = mac.Write([]byte(timestamp + "." + eventID + "."))
 	_, _ = mac.Write(payload)
 	signature := "v1=" + hex.EncodeToString(mac.Sum(nil))
 
