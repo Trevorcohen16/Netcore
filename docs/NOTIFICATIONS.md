@@ -113,7 +113,7 @@ The SMTP adapter cannot guarantee exactly-once delivery: SMTP has no standard id
 
 ## Signed webhook transport foundation
 
-The notification package now includes an HTTPS webhook sender with HMAC-SHA256 signatures over the timestamp and exact JSON payload. Requests include a stable event ID, timestamp, signature version, and Netcore user agent; the sender bounds payload and response sizes, uses TLS 1.2+, applies a strict timeout, and refuses redirects.
+The notification package now includes an HTTPS webhook sender with HMAC-SHA256 signatures over the timestamp, stable event ID, and exact JSON payload (`timestamp.event_id.payload`). Requests include the stable event ID, timestamp, signature version, and Netcore user agent; binding the event ID prevents an intermediary from substituting that header without invalidating the signature. The sender bounds payload and response sizes, uses TLS 1.2+, applies a strict timeout, and refuses redirects.
 
 The destination policy requires HTTPS on port 443, rejects URL credentials/query/fragment, and blocks loopback, private, link-local, multicast, unspecified, carrier-grade NAT, documentation, benchmarking, and other reserved address ranges. DNS answers are checked before dispatch and resolved again inside the custom dialer; every returned address must be public, and the connection is made directly to a checked IP while preserving the original hostname for TLS verification. Mixed public/private DNS answers are rejected.
 
