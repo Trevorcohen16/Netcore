@@ -126,3 +126,15 @@ This is a transport/security foundation only. Tenant-scoped endpoint management,
 The notification package provides an AES-256-GCM secret cipher. Configure its key as base64-encoded 32-byte random key material from a runtime secret manager; never commit it or store it in PostgreSQL. Envelopes include a format version, a fresh random nonce, and authenticated ciphertext. Callers must supply associated data containing both organization and endpoint IDs, which prevents moving an encrypted secret between tenants or endpoints. Secret generation uses 256 bits from the operating-system cryptographic random source and should be returned only once during endpoint creation or rotation.
 
 This encryption primitive is not endpoint management by itself. Production integration still requires a key-rotation strategy (including key IDs/versioning), tenant-scoped endpoint CRUD, transactional audit records, durable per-endpoint delivery claims/ledger, and operational recovery procedures. Do not enable webhook configuration until those controls and end-to-end tests are complete.
+
+
+## Webhook endpoint management API
+
+Webhook management is restricted to organization owners. Configure `NETCORE_WEBHOOK_ENCRYPTION_KEY` as a base64-encoded, cryptographically random 32-byte key in the API secret environment. Optionally set `NETCORE_WEBHOOK_ENCRYPTION_KEY_ID` (defaults to `primary`). The API deliberately returns 503 for create/rotate operations when encryption is unavailable; it never falls back to plaintext storage.
+
+- `GET /api/v1/organizations/{organizationID}/webhooks` lists endpoint metadata without secrets.
+- `POST /api/v1/organizations/{organizationID}/webhooks` creates an HTTPS endpoint and returns its signing secret once.
+- `POST /api/v1/organizations/{organizationID}/webhooks/{endpointID}/rotate-secret` replaces the secret and invalidates the old one.
+- `POST /api/v1/organizations/{organizationID}/webhooks/{endpointID}/revoke` disables the endpoint, clears its encrypted secret, and terminally closes pending deliveries.
+
+Creation currently permits only `incident.created` and `incident.recovered`. The URL validator rejects non-HTTPS URLs, non-443 ports, URL credentials, query strings, fragments, and local hostnames; the sender repeats public-address resolution and connection-time checks. The encryption key ID is stored with each endpoint, but multi-key decryption/key rotation is not implemented yet: keep the configured key stable until a keyring migration is delivered. Webhook dispatch is not yet connected to the notification worker, so endpoint CRUD does not imply events are being sent.
