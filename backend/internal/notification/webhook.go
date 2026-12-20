@@ -58,7 +58,7 @@ func NewWebhookSender(resolver IPResolver) *WebhookSender {
 	return s
 }
 
-func validateWebhookURL(raw string) (*url.URL, error) {
+func ValidateWebhookURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil { return nil, PermanentError{Err: errors.New("invalid webhook URL")} }
 	if u.Scheme != "https" || u.Host == "" || u.User != nil || u.Opaque != "" ||
@@ -168,7 +168,7 @@ func (s *WebhookSender) Send(ctx context.Context, endpoint, secret, eventID stri
 	if strings.TrimSpace(eventID) == "" || strings.ContainsAny(eventID, "\r\n") {
 		return PermanentError{Err: errors.New("webhook event ID is invalid")}
 	}
-	u, err := validateWebhookURL(endpoint)
+	u, err := ValidateWebhookURL(endpoint)
 	if err != nil { return err }
 	if _, err := s.resolvePublic(ctx, u.Hostname()); err != nil { return err }
 
