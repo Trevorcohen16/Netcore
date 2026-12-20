@@ -3,7 +3,7 @@ CREATE TABLE notification_webhook_endpoints (
     id UUID NOT NULL DEFAULT gen_random_uuid(),
     label TEXT NOT NULL CHECK (length(trim(label)) BETWEEN 1 AND 100),
     url TEXT NOT NULL CHECK (length(url) BETWEEN 1 AND 2048),
-    encrypted_secret BYTEA NOT NULL CHECK (octet_length(encrypted_secret) >= 29),
+    encrypted_secret BYTEA NOT NULL CHECK (octet_length(encrypted_secret) >= 29 OR (enabled = FALSE AND octet_length(encrypted_secret) = 0)),
     encryption_key_id TEXT NOT NULL CHECK (length(trim(encryption_key_id)) BETWEEN 1 AND 100),
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     subscribed_events TEXT[] NOT NULL DEFAULT ARRAY['incident.created', 'incident.recovered']::TEXT[],
