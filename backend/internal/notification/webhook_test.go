@@ -49,6 +49,21 @@ func TestWebhookRejectsMixedPublicAndPrivateDNS(t *testing.T) {
 	}
 }
 
+func TestWebhookSignatureBindsTimestampEventIDAndPayload(t *testing.T) {
+	secret := "01234567890123456789012345678901"
+	payload := []byte(`{"type":"incident.created"}`)
+	base := webhookSignature(secret, "1760000000", "evt-1", payload)
+	if base == webhookSignature(secret, "1760000001", "evt-1", payload) {
+		t.Fatal("signature must bind timestamp")
+	}
+	if base == webhookSignature(secret, "1760000000", "evt-2", payload) {
+		t.Fatal("signature must bind event ID")
+	}
+	if base == webhookSignature(secret, "1760000000", "evt-1", []byte(`{"type":"incident.recovered"}`)) {
+		t.Fatal("signature must bind exact payload")
+	}
+}
+
 func TestWebhookRequiresStrongSecretAndBoundedPayload(t *testing.T) {
 	sender := NewWebhookSender(staticIPResolver{ips: []netip.Addr{netip.MustParseAddr("1.1.1.1")}})
 	if err := sender.Send(context.Background(), "https://hooks.example.com/events", "short", "evt-1", []byte("{}")); err == nil {
