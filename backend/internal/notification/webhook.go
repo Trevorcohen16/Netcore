@@ -153,6 +153,15 @@ func (s *WebhookSender) dialContext(ctx context.Context, network, address string
 	return nil, fmt.Errorf("connect to webhook destination: %w", lastErr)
 }
 
+func webhookSignature(secret, timestamp, eventID string, payload []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	// Bind the stable event ID as well as the timestamp and exact payload so
+	// an intermediary cannot substitute the event identifier independently.
+	_, _ = mac.Write([]byte(timestamp + "." + eventID + "."))
+	_, _ = mac.Write(payload)
+	return "v1=" + hex.EncodeToString(mac.Sum(nil))
+}
+
 func (s *WebhookSender) Send(ctx context.Context, endpoint, secret, eventID string, payload []byte) error {
 	if len(secret) < 32 { return PermanentError{Err: errors.New("webhook signing secret must contain at least 32 bytes")} }
 	if len(payload) == 0 || len(payload) > maxWebhookBody { return PermanentError{Err: errors.New("webhook payload size is invalid")} }
@@ -164,12 +173,7 @@ func (s *WebhookSender) Send(ctx context.Context, endpoint, secret, eventID stri
 	if _, err := s.resolvePublic(ctx, u.Hostname()); err != nil { return err }
 
 	timestamp := strconv.FormatInt(time.Now().UTC().Unix(), 10)
-	mac := hmac.New(sha256.New, []byte(secret))
-	// Bind the stable event ID as well as the timestamp and exact payload so
-	// an intermediary cannot substitute the event identifier independently.
-	_, _ = mac.Write([]byte(timestamp + "." + eventID + "."))
-	_, _ = mac.Write(payload)
-	signature := "v1=" + hex.EncodeToString(mac.Sum(nil))
+	signature := webhookSignature(secret, timestamp, eventID, payload)
 
 	requestCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
