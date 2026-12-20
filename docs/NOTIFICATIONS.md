@@ -18,7 +18,8 @@ Deliver incident notifications asynchronously without coupling monitoring ingest
 - `notification_delivery_attempts`: tenant ID, outbox ID, attempt number, worker ID, lifecycle status, start/completion timestamps, duration, and sanitized error code. It never stores provider response bodies or secrets.
 - `notification_preferences`: tenant ID, user ID, in-app and email enabled flags, minimum severity.
 - `notification_email_deliveries`: tenant, outbox event, recipient membership, and successful email delivery timestamp. A unique key prevents already-recorded recipients from being resent on ordinary outbox retries.
-- Future `notification_endpoints` will hold tenant-scoped destinations and encrypted configuration for email/webhook adapters.
+- `notification_webhook_endpoints` stores tenant-scoped HTTPS destinations, encrypted signing-secret envelopes, encryption key IDs, enabled state, and subscribed incident event types. Plaintext secrets are never stored.
+- `notification_webhook_deliveries` provides one durable delivery state per tenant/outbox event/endpoint, including retry scheduling and per-delivery lease tokens. Composite foreign keys prevent cross-tenant endpoint/event associations.
 
 Use composite tenant foreign keys for every tenant-owned relationship. Add indexes for due outbox work, delivery history by tenant/time, and active endpoints.
 
@@ -80,7 +81,7 @@ Run the worker from the backend module with `go run ./cmd/netcore-notifications`
 
 - Worker and dispatcher unit coverage exists. PostgreSQL worker lifecycle tests cover concurrent claims, completion, retryable/permanent failure, and lease recovery; end-to-end inbox delivery and crash-after-provider-acceptance tests remain outstanding.
 - The worker is a separate process and must be deployed as a background service alongside the API. The API does not start a hidden worker goroutine.
-- Signed webhooks, external metrics export, and stronger provider-level exactly-once/idempotency guarantees remain future work.
+- Signed webhook transport and secret encryption primitives exist, and migration 000012 establishes tenant-scoped endpoint storage plus per-endpoint delivery state/lease fields. CRUD APIs, keyring-aware secret lifecycle, worker dispatch, and PostgreSQL concurrency tests remain future work.
 
 
 ## Per-user in-app preferences
