@@ -118,3 +118,10 @@ The notification package now includes an HTTPS webhook sender with HMAC-SHA256 s
 The destination policy requires HTTPS on port 443, rejects URL credentials/query/fragment, and blocks loopback, private, link-local, multicast, unspecified, carrier-grade NAT, documentation, benchmarking, and other reserved address ranges. DNS answers are checked before dispatch and resolved again inside the custom dialer; every returned address must be public, and the connection is made directly to a checked IP while preserving the original hostname for TLS verification. Mixed public/private DNS answers are rejected.
 
 This is a transport/security foundation only. Tenant-scoped endpoint management, encrypted-at-rest secret storage and key rotation, per-recipient webhook preferences, durable delivery ledger, API/UI, and PostgreSQL integration tests are not yet implemented. Do not expose webhook configuration as a production feature until those pieces and real deployment tests are complete.
+
+
+## Webhook secret encryption foundation
+
+The notification package provides an AES-256-GCM secret cipher. Configure its key as base64-encoded 32-byte random key material from a runtime secret manager; never commit it or store it in PostgreSQL. Envelopes include a format version, a fresh random nonce, and authenticated ciphertext. Callers must supply associated data containing both organization and endpoint IDs, which prevents moving an encrypted secret between tenants or endpoints. Secret generation uses 256 bits from the operating-system cryptographic random source and should be returned only once during endpoint creation or rotation.
+
+This encryption primitive is not endpoint management by itself. Production integration still requires a key-rotation strategy (including key IDs/versioning), tenant-scoped endpoint CRUD, transactional audit records, durable per-endpoint delivery claims/ledger, and operational recovery procedures. Do not enable webhook configuration until those controls and end-to-end tests are complete.
