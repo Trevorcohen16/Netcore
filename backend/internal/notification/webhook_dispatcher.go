@@ -71,9 +71,9 @@ func (d *WebhookDispatcher) Dispatch(ctx context.Context, event Event) error {
 			return fmt.Errorf("create webhook delivery: %w",err)
 		}
 		if err := d.deliverOne(ctx,event,endpointID,payload); err != nil {
-			// Delivery failures are persisted per endpoint; they do not cause the
-			// shared outbox event (and its inbox/email channels) to be replayed.
-			continue
+			// Network failures are persisted and return nil. Database failures
+			// must escape so the outbox worker retries rather than losing work.
+			return fmt.Errorf("process webhook delivery: %w",err)
 		}
 	}
 	return nil
