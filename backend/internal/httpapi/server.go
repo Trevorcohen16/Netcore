@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Server struct { db *pgxpool.Pool; cookieSecure bool; webhookCipher *notification.SecretCipher; webhookKeyID string }
+type Server struct { db *pgxpool.Pool; cookieSecure bool; webhookKeyring *notification.SecretKeyring; webhookKeyID string }
 
 func New(db *pgxpool.Pool) http.Handler {
 	return NewWithCookieSecure(db, os.Getenv("NETCORE_ENV") == "production")
@@ -20,7 +20,16 @@ func New(db *pgxpool.Pool) http.Handler {
 func NewWithCookieSecure(db *pgxpool.Pool, cookieSecure bool) http.Handler {
 	s := &Server{db: db, cookieSecure: cookieSecure, webhookKeyID: os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEY_ID")}
 	if s.webhookKeyID == "" { s.webhookKeyID = "primary" }
-	if key := os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEY"); key != "" { s.webhookCipher, _ = notification.NewSecretCipher(key) }
+	if encodedKeys := os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEYS"); encodedKeys != "" {
+		var keys map[string]string
+		if json.Unmarshal([]byte(encodedKeys), &keys) == nil {
+			s.webhookKeyring, _ = notification.NewSecretKeyring(s.webhookKeyID, keys)
+		}
+	} else if key := os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEY"); key != "" {
+		// Backward-compatible single-key configuration. Add the keyring JSON
+		// before rotating so existing ciphertext remains decryptable.
+		s.webhookKeyring, _ = notification.NewSecretKeyring(s.webhookKeyID, map[string]string{s.webhookKeyID: key})
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /readyz", s.ready)
