@@ -81,6 +81,14 @@ func (d *WebhookDispatcher) Dispatch(ctx context.Context, event Event) error {
 
 func (d *WebhookDispatcher) deliverOne(ctx context.Context,event Event,endpointID string,payload []byte) error {
 	tx,err:=d.pool.Begin(ctx); if err!=nil{return err}; defer func(){_=tx.Rollback(ctx)}()
+	// Lock endpoint first, matching revocation's lock order. This prevents
+	// revocation and delivery claims from deadlocking or claiming a disabled row.
+	var url,keyID string
+	var envelope []byte
+	err=tx.QueryRow(ctx,`SELECT url,encryption_key_id,encrypted_secret FROM notification_webhook_endpoints
+		WHERE organization_id=$1 AND id=$2 AND enabled=TRUE FOR UPDATE`,event.OrganizationID,endpointID).Scan(&url,&keyID,&envelope)
+	if errors.Is(err,pgx.ErrNoRows){return tx.Commit(ctx)}
+	if err!=nil{return err}
 	var token string
 	err=tx.QueryRow(ctx,`UPDATE notification_webhook_deliveries
 		SET status='processing',attempts=attempts+1,lease_owner=$4,lease_token=gen_random_uuid(),
@@ -91,17 +99,6 @@ func (d *WebhookDispatcher) deliverOne(ctx context.Context,event Event,endpointI
 		RETURNING lease_token::text`,event.OrganizationID,event.ID,endpointID,d.workerID,d.lease.Milliseconds()).Scan(&token)
 	if errors.Is(err,pgx.ErrNoRows){return tx.Commit(ctx)}
 	if err!=nil{return err}
-	var url,keyID string
-	var envelope []byte
-	err=tx.QueryRow(ctx,`SELECT url,encryption_key_id,encrypted_secret FROM notification_webhook_endpoints
-		WHERE organization_id=$1 AND id=$2 AND enabled=TRUE FOR UPDATE`,event.OrganizationID,endpointID).Scan(&url,&keyID,&envelope)
-	if err!=nil {
-		_,_=tx.Exec(ctx,`UPDATE notification_webhook_deliveries SET status='permanent_failed',failed_at=now(),
-			last_error_code='invalid_endpoint',lease_owner=NULL,lease_token=NULL,lease_expires_at=NULL
-			WHERE organization_id=$1 AND outbox_id=$2 AND endpoint_id=$3 AND lease_token=$4::uuid`,
-			event.OrganizationID,event.ID,endpointID,token)
-		return tx.Commit(ctx)
-	}
 	if err=tx.Commit(ctx);err!=nil{return err}
 
 	secret,err:=d.keyring.Decrypt(envelope,keyID,event.OrganizationID+":"+endpointID)
