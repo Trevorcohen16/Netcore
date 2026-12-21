@@ -20,7 +20,7 @@ type webhookEndpoint struct {
 type webhookEndpointInput struct { Label string `json:"label"`; URL string `json:"url"`; Events []string `json:"events"` }
 
 func (s *Server) webhookEncryptionReady(w http.ResponseWriter) bool {
- if s.webhookCipher==nil { writeError(w,503,"webhook_encryption_unavailable","Webhook secret encryption is not configured on this API instance."); return false }; return true
+ if s.webhookKeyring==nil { writeError(w,503,"webhook_encryption_unavailable","Webhook secret encryption is not configured on this API instance."); return false }; return true
 }
 func validateWebhookEvents(events []string)([]string,error){
  if len(events)==0 { return []string{"incident.created","incident.recovered"},nil }
@@ -44,9 +44,9 @@ func (s *Server) createWebhookEndpoint(w http.ResponseWriter,r *http.Request){
  secret,err:=notification.GenerateWebhookSecret(); if err!=nil {writeError(w,500,"webhook_secret_generation_failed","Webhook secret could not be generated.");return}
  ctx,cancel:=requestContext(r); defer cancel(); tx,err:=s.db.Begin(ctx); if err!=nil {writeError(w,503,"temporarily_unavailable","Please try again shortly.");return}; defer func(){_=tx.Rollback(ctx)}()
  var id string; if err=tx.QueryRow(ctx,"SELECT gen_random_uuid()::text").Scan(&id); err!=nil {writeError(w,500,"webhook_create_failed","Webhook endpoint could not be created.");return}
- envelope,err:=s.webhookCipher.Encrypt(secret,scope.ID+":"+id); if err!=nil {writeError(w,500,"webhook_secret_encryption_failed","Webhook endpoint could not be created.");return}
+ envelope,keyID,err:=s.webhookKeyring.Encrypt(secret,scope.ID+":"+id); if err!=nil {writeError(w,500,"webhook_secret_encryption_failed","Webhook endpoint could not be created.");return}
  item:=webhookEndpoint{ID:id,Label:in.Label,URL:u.String(),Enabled:true,Events:events}
- err=tx.QueryRow(ctx,`INSERT INTO notification_webhook_endpoints(organization_id,id,label,url,encrypted_secret,encryption_key_id,subscribed_events) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING created_at,updated_at`,scope.ID,id,in.Label,u.String(),envelope,s.webhookKeyID,events).Scan(&item.CreatedAt,&item.UpdatedAt)
+ err=tx.QueryRow(ctx,`INSERT INTO notification_webhook_endpoints(organization_id,id,label,url,encrypted_secret,encryption_key_id,subscribed_events) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING created_at,updated_at`,scope.ID,id,in.Label,u.String(),envelope,keyID,events).Scan(&item.CreatedAt,&item.UpdatedAt)
  if err!=nil {writeError(w,500,"webhook_create_failed","Webhook endpoint could not be created.");return}
  _,err=tx.Exec(ctx,`INSERT INTO notification_webhook_audit_events(organization_id,endpoint_id,actor_user_id,event_type) VALUES($1,$2,$3,'created')`,scope.ID,id,mustIdentityID(r)); if err!=nil {writeError(w,500,"webhook_audit_failed","Webhook endpoint could not be created.");return}
  if err=tx.Commit(ctx);err!=nil {writeError(w,500,"webhook_create_failed","Webhook endpoint could not be created.");return}
@@ -56,9 +56,9 @@ func (s *Server) rotateWebhookSecret(w http.ResponseWriter,r *http.Request){
  if !s.webhookEncryptionReady(w){return}; scope,ok:=organizationFromContext(r.Context());if !ok {writeError(w,500,"organization_scope_missing","Organization access could not be verified.");return}
  id:=r.PathValue("endpointID");if !organizationIDPattern.MatchString(id){writeError(w,400,"invalid_endpoint_id","A valid endpoint ID is required.");return}
  secret,err:=notification.GenerateWebhookSecret();if err!=nil {writeError(w,500,"webhook_secret_generation_failed","Webhook secret could not be generated.");return}
- envelope,err:=s.webhookCipher.Encrypt(secret,scope.ID+":"+id);if err!=nil {writeError(w,500,"webhook_secret_encryption_failed","Webhook secret could not be rotated.");return}
+ envelope,keyID,err:=s.webhookKeyring.Encrypt(secret,scope.ID+":"+id);if err!=nil {writeError(w,500,"webhook_secret_encryption_failed","Webhook secret could not be rotated.");return}
  ctx,cancel:=requestContext(r);defer cancel();tx,err:=s.db.Begin(ctx);if err!=nil {writeError(w,503,"temporarily_unavailable","Please try again shortly.");return};defer func(){_=tx.Rollback(ctx)}()
- tag,err:=tx.Exec(ctx,`UPDATE notification_webhook_endpoints SET encrypted_secret=$1,encryption_key_id=$2,updated_at=now() WHERE organization_id=$3 AND id=$4 AND enabled=true`,envelope,s.webhookKeyID,scope.ID,id)
+ tag,err:=tx.Exec(ctx,`UPDATE notification_webhook_endpoints SET encrypted_secret=$1,encryption_key_id=$2,updated_at=now() WHERE organization_id=$3 AND id=$4 AND enabled=true`,envelope,keyID,scope.ID,id)
  if err!=nil {writeError(w,500,"webhook_secret_rotation_failed","Webhook secret could not be rotated.");return};if tag.RowsAffected()!=1 {writeError(w,404,"webhook_not_found","An active webhook endpoint was not found.");return}
  _,err=tx.Exec(ctx,`INSERT INTO notification_webhook_audit_events(organization_id,endpoint_id,actor_user_id,event_type) VALUES($1,$2,$3,'secret_rotated')`,scope.ID,id,mustIdentityID(r));if err!=nil {writeError(w,500,"webhook_audit_failed","Webhook secret could not be rotated.");return}
  if err=tx.Commit(ctx);err!=nil {writeError(w,500,"webhook_secret_rotation_failed","Webhook secret could not be rotated.");return};w.Header().Set("Cache-Control","no-store");writeJSON(w,200,map[string]string{"endpoint_id":id,"signing_secret":secret,"warning":"The previous secret is now invalid. Copy this new secret; it will not be shown again."})
