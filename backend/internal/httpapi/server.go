@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"log/slog"
 	"os"
 	"time"
 
@@ -22,13 +23,24 @@ func NewWithCookieSecure(db *pgxpool.Pool, cookieSecure bool) http.Handler {
 	if s.webhookKeyID == "" { s.webhookKeyID = "primary" }
 	if encodedKeys := os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEYS"); encodedKeys != "" {
 		var keys map[string]string
-		if json.Unmarshal([]byte(encodedKeys), &keys) == nil {
-			s.webhookKeyring, _ = notification.NewSecretKeyring(s.webhookKeyID, keys)
+		if err := json.Unmarshal([]byte(encodedKeys), &keys); err != nil {
+			slog.Error("webhook encryption keyring configuration is invalid", "error", "NETCORE_WEBHOOK_ENCRYPTION_KEYS must be a JSON object")
+		} else if keyring, err := notification.NewSecretKeyring(s.webhookKeyID, keys); err != nil {
+			slog.Error("webhook encryption keyring configuration is invalid", "error", err)
+		} else {
+			s.webhookKeyring = keyring
 		}
 	} else if key := os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEY"); key != "" {
 		// Backward-compatible single-key configuration. Add the keyring JSON
 		// before rotating so existing ciphertext remains decryptable.
-		s.webhookKeyring, _ = notification.NewSecretKeyring(s.webhookKeyID, map[string]string{s.webhookKeyID: key})
+		keyring, err := notification.NewSecretKeyring(s.webhookKeyID, map[string]string{s.webhookKeyID: key})
+		if err != nil {
+			slog.Error("legacy webhook encryption key configuration is invalid", "error", err)
+		} else {
+			s.webhookKeyring = keyring
+		}
+	} else {
+		slog.Warn("webhook endpoint management disabled: encryption keyring is not configured")
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
