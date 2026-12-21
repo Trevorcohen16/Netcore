@@ -150,3 +150,10 @@ The HTTP API PostgreSQL integration suite covers the owner-only endpoint lifecyc
 - revocation disables the endpoint, clears its encrypted secret, and records an audit event.
 
 These tests run as part of `go test ./...` when `NETCORE_TEST_DATABASE_URL` points to a disposable PostgreSQL database. They do not yet validate outbound webhook delivery; the worker is still not connected to the webhook delivery ledger.
+
+
+## Webhook encryption keyring
+
+The API supports a keyring through `NETCORE_WEBHOOK_ENCRYPTION_KEYS`, a JSON object mapping stable key IDs to base64-encoded 32-byte AES keys, and `NETCORE_WEBHOOK_ENCRYPTION_KEY_ID`, which selects the active key for new endpoint secrets. For example, configure the JSON value as `{"primary":"<base64-key>","previous":"<base64-old-key>"}` and set the active ID to `primary`. Keep every historical key needed by existing endpoint rows until those rows have been re-encrypted and verified; remove an old key only after no row references it. Key IDs are validated and unknown IDs fail closed. The older single-key `NETCORE_WEBHOOK_ENCRYPTION_KEY` setting remains supported for compatibility, but it cannot decrypt records after changing key material under the same ID. Do not rotate key material under an existing ID.
+
+The notification package provides `SecretKeyring.Encrypt`, `Decrypt`, and `Reencrypt`: new writes use only the active key, while reads select the exact key ID stored with the endpoint. Re-encryption preserves organization/endpoint associated-data binding. This primitive is now integrated into API create/rotate operations; bulk re-encryption tooling and worker-side decryption/dispatch are still pending. Invalid or incomplete keyring configuration leaves webhook creation and rotation unavailable rather than falling back to plaintext.
