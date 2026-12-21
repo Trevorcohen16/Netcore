@@ -143,3 +143,63 @@ func webhookBackoff(attempt int) time.Duration {
 	if delay>30*time.Minute {delay=30*time.Minute}
 	return time.Duration(float64(delay)*(0.8+rand.Float64()*0.4))
 }
+
+ 
+// Run polls durable endpoint deliveries independently from the primary outbox.
+// The outbox event is acknowledged after fan-out; this loop is therefore
+// responsible for retrying endpoint-level failures until they become terminal.
+func (d *WebhookDispatcher) Run(ctx context.Context, pollInterval time.Duration) error {
+	if pollInterval < time.Second {
+		return errors.New("webhook delivery poll interval must be at least one second")
+	}
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+	for {
+		if err := d.dispatchDue(ctx, 50); err != nil && ctx.Err() == nil {
+			return fmt.Errorf("process due webhook deliveries: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+	}
+}
+
+func (d *WebhookDispatcher) dispatchDue(ctx context.Context, limit int) error {
+	rows, err := d.pool.Query(ctx, `SELECT d.organization_id::text,d.outbox_id::text,d.endpoint_id::text,
+		o.event_type,o.aggregate_id::text,o.payload
+		FROM notification_webhook_deliveries d
+		JOIN notification_outbox o ON o.organization_id=d.organization_id AND o.id=d.outbox_id
+		WHERE (d.status='pending' AND d.available_at<=now())
+		   OR (d.status='processing' AND d.lease_expires_at<=now())
+		ORDER BY d.available_at,d.created_at
+		LIMIT $1`, limit)
+	if err != nil { return err }
+	type dueDelivery struct {
+		organizationID string
+		outboxID string
+		endpointID string
+		eventType string
+		aggregateID string
+		payload json.RawMessage
+	}
+	due := make([]dueDelivery,0,limit)
+	for rows.Next() {
+		var item dueDelivery
+		if err := rows.Scan(&item.organizationID,&item.outboxID,&item.endpointID,&item.eventType,&item.aggregateID,&item.payload); err != nil {
+			rows.Close()
+			return err
+		}
+		due = append(due,item)
+	}
+	if err := rows.Err(); err != nil { rows.Close(); return err }
+	rows.Close()
+	for _, item := range due {
+		event := Event{ID:item.outboxID,OrganizationID:item.organizationID,Type:item.eventType,AggregateID:item.aggregateID,Payload:item.payload}
+		if err := d.deliverOne(ctx,event,item.endpointID,item.payload); err != nil {
+			return err
+		}
+	}
+	return nil
+}
