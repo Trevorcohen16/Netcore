@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"time"
 
@@ -156,7 +157,7 @@ func (d *WebhookDispatcher) Run(ctx context.Context, pollInterval time.Duration)
 	defer ticker.Stop()
 	for {
 		if err := d.dispatchDue(ctx, 50); err != nil && ctx.Err() == nil {
-			return fmt.Errorf("process due webhook deliveries: %w", err)
+			slog.Error("webhook delivery poll failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():
