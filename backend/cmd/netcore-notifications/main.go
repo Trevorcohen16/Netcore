@@ -50,7 +50,6 @@ func main() {
 	} else {
 		logger.Info("notification email delivery disabled; NETCORE_SMTP_HOST is not configured")
 	}
-	dispatcher:=notification.CompositeDispatcher{Dispatchers:dispatchers}
 	hostname,_:=os.Hostname()
 	workerID:=hostname+"-"+time.Now().UTC().Format("20060102T150405")+"-"+strconv.Itoa(os.Getpid())
 	activeKeyID:=strings.TrimSpace(os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEY_ID"))
@@ -77,6 +76,8 @@ func main() {
 	} else {
 		logger.Info("signed webhook delivery disabled: encryption keyring is not configured")
 	}
+	// Construct the composite only after optional dispatchers have been registered.
+	dispatcher:=notification.CompositeDispatcher{Dispatchers:dispatchers}
 	worker,err:=notification.New(pool,dispatcher,notification.Options{WorkerID:workerID,Logger:logger})
 	if err!=nil { logger.Error("notification worker initialization failed","error",err); os.Exit(1) }
 	logger.Info("Netcore notification worker starting","worker_id",workerID)
