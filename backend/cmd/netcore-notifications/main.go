@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -52,6 +53,30 @@ func main() {
 	dispatcher:=notification.CompositeDispatcher{Dispatchers:dispatchers}
 	hostname,_:=os.Hostname()
 	workerID:=hostname+"-"+time.Now().UTC().Format("20060102T150405")+"-"+strconv.Itoa(os.Getpid())
+	activeKeyID:=strings.TrimSpace(os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEY_ID"))
+	if activeKeyID=="" { activeKeyID="primary" }
+	var webhookKeys map[string]string
+	if encoded:=strings.TrimSpace(os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEYS")); encoded!="" {
+		if configErr:=json.Unmarshal([]byte(encoded),&webhookKeys); configErr!=nil {
+			logger.Error("webhook encryption keyring configuration is invalid","error","expected a JSON object")
+			webhookKeys=nil
+		}
+	} else if legacy:=strings.TrimSpace(os.Getenv("NETCORE_WEBHOOK_ENCRYPTION_KEY")); legacy!="" {
+		webhookKeys=map[string]string{activeKeyID:legacy}
+	}
+	if len(webhookKeys)>0 {
+		keyring,keyErr:=notification.NewSecretKeyring(activeKeyID,webhookKeys)
+		if keyErr!=nil {
+			logger.Error("webhook delivery disabled: encryption keyring is invalid","error",keyErr)
+		} else {
+			webhookDispatcher,dispatchErr:=notification.NewWebhookDispatcher(pool,keyring,notification.NewWebhookSender(nil),workerID)
+			if dispatchErr!=nil { logger.Error("webhook dispatcher initialization failed","error",dispatchErr); os.Exit(1) }
+			dispatchers=append(dispatchers,webhookDispatcher)
+			logger.Info("signed webhook delivery enabled")
+		}
+	} else {
+		logger.Info("signed webhook delivery disabled: encryption keyring is not configured")
+	}
 	worker,err:=notification.New(pool,dispatcher,notification.Options{WorkerID:workerID,Logger:logger})
 	if err!=nil { logger.Error("notification worker initialization failed","error",err); os.Exit(1) }
 	logger.Info("Netcore notification worker starting","worker_id",workerID)
