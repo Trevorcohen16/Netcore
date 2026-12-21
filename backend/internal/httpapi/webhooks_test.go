@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net/http/httptest"
 	"reflect"
 	"testing"
 )
@@ -30,5 +31,19 @@ func TestValidateWebhookEvents(t *testing.T) {
 				t.Fatalf("validateWebhookEvents() = %#v, want %#v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestWebhookEncryptionUnavailableFailsClosed(t *testing.T) {
+	server := &Server{}
+	recorder := httptest.NewRecorder()
+	if server.webhookEncryptionReady(recorder) {
+		t.Fatal("webhook encryption must not be considered ready without a keyring")
+	}
+	if recorder.Code != 503 {
+		t.Fatalf("missing encryption key should return 503, got %d", recorder.Code)
+	}
+	if got := recorder.Body.String(); got == "" {
+		t.Fatal("missing encryption key should return a safe error response")
 	}
 }
