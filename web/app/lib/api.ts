@@ -13,6 +13,7 @@ export type NotificationPreferences = { in_app_enabled: boolean; email_enabled: 
 export type NotificationDeliveryAttempt = { id: string; outbox_id: string; event_type: string; attempt_number: number; worker_id: string; status: "started" | "delivered" | "retryable_failed" | "permanent_failed" | "exhausted" | "abandoned"; started_at: string; completed_at?: string; duration_ms?: number; error_code?: string };
 export type NotificationDeliveryHistory = { summary: { pending: number; processing: number; delivered: number; failed: number; oldest_pending_age_seconds: number }; attempts: NotificationDeliveryAttempt[]; count: number };
 export type InboxNotification = { id: string; event_type: string; payload: { incident_id?: string; title?: string; severity?: string; status?: string; site_id?: string; device_id?: string }; created_at: string; read_at?: string };
+export type WebhookEndpoint = { id: string; label: string; url: string; enabled: boolean; events: string[]; created_at: string; updated_at: string };
 
 type APIError = { message?: string; error?: string };
 
@@ -50,6 +51,10 @@ export const endpoints = {
   assignIncident: (org: string, id: string, userID: string) => api<{ status: string }>(`/api/v1/organizations/${org}/incidents/${id}/assign`, { method: "POST", body: JSON.stringify({ user_id: userID }) }),
   commentIncident: (org: string, id: string, message: string) => api<{ status: string }>(`/api/v1/organizations/${org}/incidents/${id}/comments`, { method: "POST", body: JSON.stringify({ message }) }),
   incidentTimeline: (org: string, id: string) => api<{ events: IncidentEvent[]; count: number }>(`/api/v1/organizations/${org}/incidents/${id}/timeline`),
+  webhooks: (org: string) => api<{ endpoints: WebhookEndpoint[]; count: number }>(`/api/v1/organizations/${org}/webhooks`),
+  createWebhook: (org: string, input: { label: string; url: string; events: string[] }) => api<{ endpoint: WebhookEndpoint; signing_secret: string; warning: string }>(`/api/v1/organizations/${org}/webhooks`, { method: "POST", body: JSON.stringify(input) }),
+  rotateWebhook: (org: string, id: string) => api<{ endpoint_id: string; signing_secret: string; warning: string }>(`/api/v1/organizations/${org}/webhooks/${id}/rotate-secret`, { method: "POST" }),
+  revokeWebhook: (org: string, id: string) => api<void>(`/api/v1/organizations/${org}/webhooks/${id}/revoke`, { method: "POST" }),
   notificationPreferences: (org: string) => api<NotificationPreferences>(`/api/v1/organizations/${org}/notification-preferences`),
   updateNotificationPreferences: (org: string, preferences: NotificationPreferences) => api<NotificationPreferences>(`/api/v1/organizations/${org}/notification-preferences`, { method: "PUT", body: JSON.stringify(preferences) }),
   notifications: (org: string) => api<{ notifications: InboxNotification[]; count: number; unread_count: number }>(`/api/v1/organizations/${org}/notifications?limit=50`),
