@@ -75,13 +75,13 @@ The Go worker package at `backend/internal/notification` implements bounded batc
 - `notification_inbox` stores each user's notification with read state. The API exposes list, unread filtering/count, mark-one-read, and mark-all-read routes under the organization scope.
 - Every inbox query is scoped by organization and authenticated user. Members cannot read or update another member's inbox.
 
-Run the worker from the backend module with `go run ./cmd/netcore-notifications`. The API and worker can both apply migrations safely through the migration runner's database lock. The worker now composes in-app delivery with optional SMTP email delivery. SMTP is disabled unless its environment configuration is present; signed webhooks remain unimplemented.
+Run the worker from the backend module with `go run ./cmd/netcore-notifications`. The API and worker can both apply migrations safely through the migration runner's database lock. The worker composes in-app delivery, optional SMTP email delivery, and signed webhooks when the webhook encryption keyring is configured. The webhook dispatcher is registered before the composite is constructed, and a separate poller retries durable endpoint deliveries independently after the primary outbox event is acknowledged.
 
 ## Current limitations
 
 - Worker and dispatcher unit coverage exists. PostgreSQL worker lifecycle tests cover concurrent claims, completion, retryable/permanent failure, and lease recovery; end-to-end inbox delivery and crash-after-provider-acceptance tests remain outstanding.
 - The worker is a separate process and must be deployed as a background service alongside the API. The API does not start a hidden worker goroutine.
-- Signed webhook transport and secret encryption primitives exist, and migration 000012 establishes tenant-scoped endpoint storage plus per-endpoint delivery state/lease fields. Keyring-aware API encryption is now implemented; worker dispatch, bulk key re-encryption tooling, and PostgreSQL delivery concurrency tests remain future work.
+- Signed webhook transport and secret encryption primitives exist, and migration 000012 establishes tenant-scoped endpoint storage plus per-endpoint delivery state/lease fields. Keyring-aware API encryption, signed worker dispatch, per-endpoint durable delivery leases, and a separate retry poller are implemented. Bulk key re-encryption tooling and PostgreSQL delivery concurrency/failure-injection tests remain future work.
 
 
 ## Per-user in-app preferences
