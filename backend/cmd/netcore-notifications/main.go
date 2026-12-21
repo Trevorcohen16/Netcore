@@ -71,6 +71,11 @@ func main() {
 			webhookDispatcher,dispatchErr:=notification.NewWebhookDispatcher(pool,keyring,notification.NewWebhookSender(nil),workerID)
 			if dispatchErr!=nil { logger.Error("webhook dispatcher initialization failed","error",dispatchErr); os.Exit(1) }
 			dispatchers=append(dispatchers,webhookDispatcher)
+			go func() {
+				if runErr := webhookDispatcher.Run(ctx, 5*time.Second); runErr != nil {
+					logger.Error("webhook delivery poller stopped", "error", runErr)
+				}
+			}()
 			logger.Info("signed webhook delivery enabled")
 		}
 	} else {
