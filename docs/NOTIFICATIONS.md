@@ -81,7 +81,7 @@ Run the worker from the backend module with `go run ./cmd/netcore-notifications`
 
 - Worker and dispatcher unit coverage exists. PostgreSQL worker lifecycle tests cover concurrent claims, completion, retryable/permanent failure, and lease recovery; end-to-end inbox delivery and crash-after-provider-acceptance tests remain outstanding.
 - The worker is a separate process and must be deployed as a background service alongside the API. The API does not start a hidden worker goroutine.
-- Signed webhook transport and secret encryption primitives exist, and migration 000012 establishes tenant-scoped endpoint storage plus per-endpoint delivery state/lease fields. CRUD APIs, keyring-aware secret lifecycle, worker dispatch, and PostgreSQL concurrency tests remain future work.
+- Signed webhook transport and secret encryption primitives exist, and migration 000012 establishes tenant-scoped endpoint storage plus per-endpoint delivery state/lease fields. Keyring-aware API encryption is now implemented; worker dispatch, bulk key re-encryption tooling, and PostgreSQL delivery concurrency tests remain future work.
 
 
 ## Per-user in-app preferences
@@ -137,7 +137,7 @@ Webhook management is restricted to organization owners. Configure `NETCORE_WEBH
 - `POST /api/v1/organizations/{organizationID}/webhooks/{endpointID}/rotate-secret` replaces the secret and invalidates the old one.
 - `POST /api/v1/organizations/{organizationID}/webhooks/{endpointID}/revoke` disables the endpoint, clears its encrypted secret, and terminally closes pending deliveries.
 
-Creation currently permits only `incident.created` and `incident.recovered`. The URL validator rejects non-HTTPS URLs, non-443 ports, URL credentials, query strings, fragments, and local hostnames; the sender repeats public-address resolution and connection-time checks. The encryption key ID is stored with each endpoint, but multi-key decryption/key rotation is not implemented yet: keep the configured key stable until a keyring migration is delivered. Webhook dispatch is not yet connected to the notification worker, so endpoint CRUD does not imply events are being sent.
+Creation currently permits only `incident.created` and `incident.recovered`. The URL validator rejects non-HTTPS URLs, non-443 ports, URL credentials, query strings, fragments, and local hostnames; the sender repeats public-address resolution and connection-time checks. The encryption key ID is stored with each endpoint. The API now supports a configured keyring for decrypting historical keys and encrypting new or rotated secrets; keep historical keys configured until all dependent records have been re-encrypted. Webhook dispatch is not yet connected to the notification worker, so endpoint CRUD does not imply events are being sent.
 
 ### Webhook management integration coverage
 
