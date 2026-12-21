@@ -87,7 +87,16 @@ func (d *WebhookDispatcher) deliverOne(ctx context.Context,event Event,endpointI
 	var envelope []byte
 	err=tx.QueryRow(ctx,`SELECT url,encryption_key_id,encrypted_secret FROM notification_webhook_endpoints
 		WHERE organization_id=$1 AND id=$2 AND enabled=TRUE FOR UPDATE`,event.OrganizationID,endpointID).Scan(&url,&keyID,&envelope)
-	if errors.Is(err,pgx.ErrNoRows){return tx.Commit(ctx)}
+	if errors.Is(err,pgx.ErrNoRows) {
+		// The endpoint may have been revoked between fan-out and this claim.
+		// Close the newly-created delivery row instead of leaving it pending.
+		_, updateErr := tx.Exec(ctx,`UPDATE notification_webhook_deliveries SET status='permanent_failed',
+			failed_at=now(),last_error_code='invalid_endpoint',lease_owner=NULL,lease_token=NULL,lease_expires_at=NULL
+			WHERE organization_id=$1 AND outbox_id=$2 AND endpoint_id=$3 AND status='pending'`,
+			event.OrganizationID,event.ID,endpointID)
+		if updateErr!=nil{return updateErr}
+		return tx.Commit(ctx)
+	}
 	if err!=nil{return err}
 	var token string
 	err=tx.QueryRow(ctx,`UPDATE notification_webhook_deliveries
