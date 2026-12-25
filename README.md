@@ -57,7 +57,7 @@ Netcore follows an open-core model: **Netcore Community** is developed in this p
 - Device protocols: ICMP, SNMPv3, syslog, vendor APIs
 - Deployment: Docker Compose
 
-See [Product requirements](docs/PRODUCT.md), [Architecture](docs/ARCHITECTURE.md), [Roadmap](docs/ROADMAP.md), [Site inventory API](docs/SITES.md), [Device inventory API](docs/DEVICES.md), [Collector protocol and threat model](docs/COLLECTOR.md), [Collector API](docs/COLLECTOR_API.md), [Authorization](docs/AUTHORIZATION.md), and [Security](docs/SECURITY.md).
+See [Product requirements](docs/PRODUCT.md), [Architecture](docs/ARCHITECTURE.md), [Roadmap](docs/ROADMAP.md), [Site inventory API](docs/SITES.md), [Device inventory API](docs/DEVICES.md), [Collector protocol and threat model](docs/COLLECTOR.md), [Collector API](docs/COLLECTOR_API.md), [Collector desired-state contract](docs/COLLECTOR_DESIRED_STATE.md), [Go collector agent](docs/COLLECTOR_AGENT.md), [Authorization](docs/AUTHORIZATION.md), and [Security](docs/SECURITY.md).
 
 ## Quick start
 
@@ -84,6 +84,7 @@ The API listens on port 8080:
 - `GET/POST /api/v1/organizations/{organizationID}/collectors` — list and register collectors (owner/admin)
 - `POST /api/v1/collector/enroll` — exchange a single-use enrollment token
 - `POST /api/v1/collector/heartbeat` — authenticated collector heartbeat
+- `GET /api/v1/collector/desired-state` — authenticated, assignment-scoped monitoring configuration
 - `POST /api/v1/organizations/{organizationID}/collectors/{collectorID}/rotate` — rotate collector credentials
 - `POST /api/v1/organizations/{organizationID}/collectors/{collectorID}/revoke` — revoke collector credentials
 
