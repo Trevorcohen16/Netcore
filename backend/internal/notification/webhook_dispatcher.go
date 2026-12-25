@@ -167,6 +167,44 @@ func (d *WebhookDispatcher) Run(ctx context.Context, pollInterval time.Duration)
 	}
 }
 
+func buildWebhookPayload(event Event) ([]byte, error) {
+	if event.Type != "incident.created" && event.Type != "incident.recovered" {
+		return nil, PermanentError{Err: errors.New("unsupported webhook event type")}
+	}
+	var incident struct {
+		Title string `json:"title"`
+		Severity string `json:"severity"`
+		Status string `json:"status"`
+	}
+	if len(event.Payload) == 0 || len(event.Payload) > 32*1024 ||
+		json.Unmarshal(event.Payload, &incident) != nil || incident.Title == "" {
+		return nil, PermanentError{Err: errors.New("invalid incident event payload")}
+	}
+	payload, err := json.Marshal(struct {
+		ID string `json:"id"`
+		Type string `json:"type"`
+		OrganizationID string `json:"organization_id"`
+		IncidentID string `json:"incident_id"`
+		Data struct {
+			Title string `json:"title"`
+			Severity string `json:"severity"`
+			Status string `json:"status"`
+		} `json:"data"`
+	}{ID: event.ID, Type: event.Type, OrganizationID: event.OrganizationID, IncidentID: event.AggregateID,
+		Data: struct {
+			Title string `json:"title"`
+			Severity string `json:"severity"`
+			Status string `json:"status"`
+		}{incident.Title, incident.Severity, incident.Status}})
+	if err != nil {
+		return nil, PermanentError{Err: errors.New("webhook payload encoding failed")}
+	}
+	if len(payload) > maxWebhookBody {
+		return nil, PermanentError{Err: errors.New("webhook payload exceeds size limit")}
+	}
+	return payload, nil
+}
+
 func (d *WebhookDispatcher) dispatchDue(ctx context.Context, limit int) error {
 	rows, err := d.pool.Query(ctx, `SELECT d.organization_id::text,d.outbox_id::text,d.endpoint_id::text,
 		o.event_type,o.aggregate_id::text,o.payload
@@ -198,7 +236,11 @@ func (d *WebhookDispatcher) dispatchDue(ctx context.Context, limit int) error {
 	rows.Close()
 	for _, item := range due {
 		event := Event{ID:item.outboxID,OrganizationID:item.organizationID,Type:item.eventType,AggregateID:item.aggregateID,Payload:item.payload}
-		if err := d.deliverOne(ctx,event,item.endpointID,item.payload); err != nil {
+		webhookPayload, err := buildWebhookPayload(event)
+		if err != nil {
+			return err
+		}
+		if err := d.deliverOne(ctx,event,item.endpointID,webhookPayload); err != nil {
 			return err
 		}
 	}
