@@ -131,9 +131,10 @@ func TestPostgresWebhookRetryAndLeaseRecovery(t *testing.T) {
 	release := make(chan struct{})
 	var concurrentSends atomic.Int32
 	sender.client = &http.Client{Transport:webhookRoundTripper(func(*http.Request) (*http.Response,error) {
-		concurrentSends.Add(1)
-		started <- struct{}{}
-		<-release
+		if concurrentSends.Add(1) == 1 {
+			started <- struct{}{}
+			<-release
+		}
 		return webhookResponse(http.StatusNoContent), nil
 	})}
 	firstWorker, err := NewWebhookDispatcher(pool,keyring,sender,"worker-one")
