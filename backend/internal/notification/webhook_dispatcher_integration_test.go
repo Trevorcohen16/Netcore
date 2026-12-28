@@ -120,4 +120,44 @@ func TestPostgresWebhookRetryAndLeaseRecovery(t *testing.T) {
 	if err:=dispatcher.dispatchDue(ctx,50);err!=nil {t.Fatalf("expired lease should be recovered: %v",err)}
 	if err:=pool.QueryRow(ctx,"SELECT status,attempts FROM notification_webhook_deliveries WHERE organization_id=$1 AND outbox_id=$2 AND endpoint_id=$3",orgID,expiredOutboxID,endpointID).Scan(&status,&attempts);err!=nil {t.Fatal(err)}
 	if status!="delivered" || attempts!=2 {t.Fatalf("expired lease should be reclaimed and delivered, got status=%s attempts=%d",status,attempts)}
+	// Two workers racing the same due row must produce one active claim.
+	var concurrentOutboxID string
+	if err := pool.QueryRow(ctx, `INSERT INTO notification_outbox(organization_id,event_type,aggregate_id,payload,deduplication_key)
+		VALUES($1,'incident.created',$2,$3::jsonb,$4) RETURNING id::text`, orgID, incidentID,
+		`{"title":"Webhook retry incident","severity":"critical","status":"open"}`, "webhook-concurrent-outbox-"+suffix).Scan(&concurrentOutboxID); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var concurrentSends atomic.Int32
+	sender.client = &http.Client{Transport:webhookRoundTripper(func(*http.Request) (*http.Response,error) {
+		concurrentSends.Add(1)
+		started <- struct{}{}
+		<-release
+		return webhookResponse(http.StatusNoContent), nil
+	})}
+	firstWorker, err := NewWebhookDispatcher(pool,keyring,sender,"worker-one")
+	if err != nil { t.Fatal(err) }
+	secondWorker, err := NewWebhookDispatcher(pool,keyring,sender,"worker-two")
+	if err != nil { t.Fatal(err) }
+	concurrentEvent := Event{ID:concurrentOutboxID,OrganizationID:orgID,Type:"incident.created",AggregateID:incidentID,
+		Payload:[]byte(`{"title":"Webhook retry incident","severity":"critical","status":"open"}`)}
+	firstDone := make(chan error,1)
+	go func() { firstDone <- firstWorker.Dispatch(ctx,concurrentEvent) }()
+	select {
+	case <-started:
+	case <-ctx.Done(): t.Fatal("first worker did not begin webhook send")
+	case <-time.After(5*time.Second): t.Fatal("first worker did not begin webhook send")
+	}
+	// Dispatching the same event from a second worker sees the live lease and
+	// must not issue another HTTP request.
+	if err := secondWorker.Dispatch(ctx,concurrentEvent); err != nil {
+		t.Fatalf("second worker should safely skip an active lease: %v",err)
+	}
+	close(release)
+	if err := <-firstDone; err != nil { t.Fatalf("first worker dispatch: %v",err) }
+	if got:=concurrentSends.Load(); got!=1 { t.Fatalf("expected exactly one concurrent HTTP send, got %d",got) }
+	if err := pool.QueryRow(ctx,"SELECT status,attempts FROM notification_webhook_deliveries WHERE organization_id=$1 AND outbox_id=$2 AND endpoint_id=$3",orgID,concurrentOutboxID,endpointID).Scan(&status,&attempts); err != nil { t.Fatal(err) }
+	if status!="delivered" || attempts!=1 { t.Fatalf("concurrent claim should finish once, got status=%s attempts=%d",status,attempts) }
+
 }
