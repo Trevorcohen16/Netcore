@@ -9,8 +9,9 @@ The Community API now supports the first collector lifecycle slice:
 - Only the SHA-256 token hash is stored.
 - The collector exchanges the token once for a random machine credential.
 - Only the credential hash is stored.
-- Collector requests authenticate with a bearer credential, credential version, timestamp, and unique nonce.
+- Collector requests authenticate with a bearer credential, credential version, timestamp, unique nonce, and HMAC-SHA256 signature over method, path, timestamp, nonce, and exact request body.
 - A replayed nonce is rejected.
+- Collectors can submit bounded, idempotent ICMP measurement batches for assigned devices.
 - Collectors can send authenticated heartbeats.
 - Organization owners/admins can list, rotate, and revoke collectors.
 - Collector lifecycle events are stored without secret material.
@@ -54,6 +55,7 @@ The response returns the collector ID, one-time machine credential, and credenti
 Headers:
 
 - `Authorization: Bearer <credential>`
+- `X-Netcore-Signature: <hex HMAC-SHA256>`
 - `X-Netcore-Credential-Version: 1`
 - `X-Netcore-Timestamp: <unix-seconds>`
 - `X-Netcore-Nonce: <unique-random-value-at-least-32-characters>`
@@ -65,6 +67,30 @@ Body:
 ```
 
 The timestamp must be within five minutes of server time. Each nonce can be used only once per collector.
+
+### Submit measurements
+
+`POST /api/v1/collector/measurements`
+
+The collector may submit 1–100 measurements per request. Each measurement must reference a device explicitly assigned to the authenticated collector and still enabled for monitoring. Measurement IDs are UUIDs and idempotent per collector.
+
+```json
+{
+  "measurements": [{
+    "measurement_id": "MEASUREMENT_UUID",
+    "device_id": "DEVICE_UUID",
+    "check_type": "icmp",
+    "result": "success",
+    "observed_at": "2026-12-14T08:00:00Z",
+    "latency_ms": 12.4,
+    "packets_sent": 3,
+    "packets_received": 3,
+    "config_version": 1
+  }]
+}
+```
+
+Accepted results are `success`, `timeout`, and `error`. The server bounds packet counts, latency, batch size, config version, and observation time. Duplicate measurement IDs are acknowledged as duplicates rather than inserted again. A successful measurement marks the device online; a timeout or error currently marks it offline. This simple status rule will be refined when outage thresholds and incident correlation are implemented.
 
 ### List collectors
 
@@ -86,4 +112,4 @@ Revocation clears the active credential and enrollment token. Subsequent machine
 
 ## Security and operational limitations
 
-This is an early implementation, not a production-ready collector deployment. Before production use, add distributed rate limiting, bounded nonce cleanup, request-body HMAC/signature binding, desired-state delivery, telemetry ingestion, security event monitoring, and independent review. The current heartbeat endpoint does not yet poll devices or report device health. Do not expose the API over plaintext HTTP or deploy collectors to networks without operator approval.
+This is an early implementation, not a production-ready collector deployment. Before production use, add distributed rate limiting, bounded nonce cleanup, distributed request throttling, bounded nonce cleanup, security event monitoring, and independent review. The current agent synchronizes configuration and heartbeats but does not yet perform ICMP checks; measurement ingestion is available for authenticated clients. Do not expose the API over plaintext HTTP or deploy collectors to networks without operator approval.

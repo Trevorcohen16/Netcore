@@ -57,3 +57,24 @@ Device status is not client-editable. New devices begin as `unknown`; an authent
 ## Safety boundaries
 
 Creating an inventory record does not connect to, scan, or configure the supplied IP address. SNMP credentials and other device secrets are not accepted in this API. They require a dedicated encrypted secret-management design. Device deletion/decommissioning is not exposed until we define retention and incident-history behavior.
+
+## Derived device health
+
+Read current monitoring health with:
+
+`GET /api/v1/organizations/{organizationID}/devices/{deviceID}/health`
+
+This endpoint requires `organization:read` and only reads observations belonging to the requested device and organization.
+
+It returns one of four derived states:
+
+| State | Meaning |
+|---|---|
+| `online` | Recent checks are succeeding and recent loss/latency are below the initial thresholds. |
+| `degraded` | A recent intermittent timeout, packet loss of at least 20%, or average latency of at least 250 ms was observed. |
+| `unreachable` | The three most recent eligible checks all timed out. |
+| `unknown` | There are no measurements, monitoring is disabled, or the latest eligible observation is older than 90 seconds (or implausibly far in the future). |
+
+The response includes a machine-readable `reason`, the last check time, recent packet loss, average latency, and consecutive timeout count. Collector execution errors are excluded because they do not prove that a device is offline.
+
+These are initial operational thresholds, not contractual SLA definitions. They will need configuration and validation against real network conditions before production use. The health endpoint derives state at request time; it does not write a new status to the device record.
