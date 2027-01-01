@@ -54,6 +54,10 @@ func TestPostgresWebhookRetryAndLeaseRecovery(t *testing.T) {
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
+		// This test dispatches webhook deliveries directly rather than through the
+		// general outbox worker. Mark fixture events terminal so later worker tests
+		// cannot claim these unrelated events.
+		_, _ = pool.Exec(cleanupCtx, "UPDATE notification_outbox SET status='delivered', processed_at=now(), lease_owner=NULL, lease_expires_at=NULL WHERE organization_id=$1", orgID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM organizations WHERE id=$1", orgID)
 	})
 
